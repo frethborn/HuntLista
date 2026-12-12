@@ -28,22 +28,40 @@ end
 function HL:GetKillCount(name)
     EnsureKillsDB()
     local key = KillKey(name)
-    if not key then return 0 end
-    local e = HuntListaDB.kills[key]
-    if e then return e.count or 0 end
-    local firstWord = key:match("^(%S+)%s")
-    local legacy = firstWord and HuntListaDB.kills[firstWord]
-    local entry = HuntLista_Lookup[key]
-    if not legacy or not entry or entry.ambiguousName then return 0 end
+    local entry = key and HuntListaDB.kills[key]
+    return (entry and entry.count) or 0
+end
 
-    -- Stary, skrocony klucz mozna przypisac tylko jednemu pelnemu nickowi.
-    local prefix = firstWord .. " "
-    for other in pairs(HuntLista_Lookup) do
-        if other ~= key and (other == firstWord or other:sub(1, #prefix) == prefix) then
-            return 0
+function HL:MigrateLocalKills()
+    EnsureKillsDB()
+    local kills = HuntListaDB.kills
+    local matches = {}
+    for key, info in pairs(HuntLista_Lookup) do
+        local firstWord = key:match("^(%S+)%s")
+        if firstWord and kills[firstWord] and not HuntLista_Lookup[firstWord] then
+            -- A separate short-name player or multiple matches make the history ambiguous.
+            if matches[firstWord] ~= nil or info.ambiguousName then
+                matches[firstWord] = false
+            else
+                matches[firstWord] = key
+            end
         end
     end
-    return legacy.count or 0
+    for firstWord, key in pairs(matches) do
+        if key then
+            local legacy = kills[firstWord]
+            local current = kills[key]
+            if current then
+                current.count = (current.count or 0) + (legacy.count or 0)
+                current.lastAt = math.max(current.lastAt or 0, legacy.lastAt or 0)
+            else
+                current = legacy
+                kills[key] = current
+            end
+            current.name = HuntLista_Lookup[key].name
+            kills[firstWord] = nil
+        end
+    end
 end
 
 function HL:GetTotalKills()

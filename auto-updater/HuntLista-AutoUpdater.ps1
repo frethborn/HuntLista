@@ -3,22 +3,21 @@
 # ============================================================
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'HuntLista-Data.ps1')
+$helperPath = Join-Path $PSScriptRoot 'HuntLista-Data.ps1'
+. $helperPath
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
 $RawUrl = "https://raw.githubusercontent.com/frethborn/HuntLista/main/HuntLista/Data.lua"
 $ConfigPath = Join-Path $PSScriptRoot "auto-updater-config.txt"
 
 $script:addonDir = $null
-$script:intervalMin = 5
 $script:running = $false
-$script:lastVersion = "-"
-$script:lastCount = 0
-$script:lastOk = $null
+$script:closing = $false
+$script:updateShell = $null
+$script:updateInvocation = $null
 
 function Write-Log {
     param([string]$msg, [string]$color = "White")
@@ -50,11 +49,11 @@ function Find-AddonDir {
         $saved = (Get-Content -LiteralPath $ConfigPath -Raw -ErrorAction SilentlyContinue)
         if ($saved) {
             $saved = $saved.Trim()
-            if ($saved -and (Test-Path -LiteralPath $saved -PathType Container)) { return $saved }
+            if (Test-HuntListaAddonDir $saved) { return (Resolve-Path -LiteralPath $saved).ProviderPath }
         }
     }
     foreach ($p in $candidates) {
-        if (Test-Path -LiteralPath $p -PathType Container) { return $p }
+        if (Test-HuntListaAddonDir $p) { return $p }
     }
     return $null
 }
@@ -67,72 +66,108 @@ function Save-Config {
 
 function Set-AddonDirFromInput {
     $path = $script:txtPath.Text.Trim()
-    if (-not $path -or -not (Test-Path -LiteralPath $path -PathType Container)) {
+    if (-not (Test-HuntListaAddonDir $path)) {
         $script:lblStatus.Text = "Status: BLAD"
         $script:lblStatus.ForeColor = [System.Drawing.Color]::Red
-        Write-Log "Ustaw poprawna sciezke do folderu HuntLista." "Red"
+        Write-Log "Wybierz folder addona zawierajacy HuntLista.toc." "Red"
         return $false
     }
-    $script:addonDir = $path
+    $script:addonDir = (Resolve-Path -LiteralPath $path).ProviderPath
     Save-Config
     return $true
 }
 
+function Update-Controls {
+    $busy = $null -ne $script:updateInvocation
+    $script:txtPath.ReadOnly = $script:running -or $busy -or $script:closing
+    $script:btnBrowse.Enabled = -not $script:txtPath.ReadOnly
+    $script:btnNow.Enabled = -not ($busy -or $script:closing)
+    $script:btnToggle.Enabled = -not $script:closing -and ($script:running -or -not $busy)
+}
+
 function Update-Data {
-    if (-not $script:addonDir -or -not (Test-Path -LiteralPath $script:addonDir -PathType Container)) {
+    if ($script:updateInvocation -or $script:closing) { return }
+    if (-not (Test-HuntListaAddonDir $script:addonDir)) {
         $script:lblStatus.Text = "Status: BLAD"
         $script:lblStatus.ForeColor = [System.Drawing.Color]::Red
-        Write-Log "Brak folderu addona - ustaw sciezke." "Orange"
-        return $false
+        Write-Log "W folderze addona brakuje pliku HuntLista.toc." "Red"
+        return
     }
 
     $target = Join-Path $script:addonDir "Data.lua"
-    $script:lblStatus.Text = "Status: pobieranie..."
-    $script:lblStatus.ForeColor = [System.Drawing.Color]::Orange
-    # The download blocks the UI thread; repaint first so the window shows that it is working.
-    if ($script:lblStatus.PSObject.Methods['Refresh']) { $script:lblStatus.Refresh() }
-
+    $shell = $null
     try {
-        $info = Update-HuntListaData -Uri $RawUrl -TargetPath $target
-        $ver = $info.Version
-        $count = $info.PlayerCount
-
-        $script:lastVersion = $ver
-        $script:lastCount = $count
-        $script:lastOk = Get-Date
-
-        $script:lblVersion.Text = "Wersja danych: $ver"
-        $script:lblPlayers.Text = "Graczy na liscie: $count"
-        $script:lblLast.Text = "Ostatni update: $($script:lastOk.ToString('HH:mm:ss'))"
-        $script:lblStatus.Text = "Status: OK"
-        $script:lblStatus.ForeColor = [System.Drawing.Color]::LightGreen
-
-        Write-Log "OK  v=$ver  graczy=$count  -> Data.lua" "LightGreen"
-        return $true
-    }
-    catch {
+        $shell = [System.Management.Automation.PowerShell]::Create()
+        $worker = {
+            param($helper, $uri, $target)
+            $ErrorActionPreference = 'Stop'
+            $ProgressPreference = 'SilentlyContinue'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            . $helper
+            Update-HuntListaData -Uri $uri -TargetPath $target
+        }
+        [void]$shell.AddScript($worker.ToString()).AddArgument($helperPath).AddArgument($RawUrl).AddArgument($target)
+        $invocation = $shell.BeginInvoke()
+    } catch {
+        if ($shell) { $shell.Dispose() }
         $script:lblStatus.Text = "Status: BLAD"
         $script:lblStatus.ForeColor = [System.Drawing.Color]::Red
-        Write-Log "BLAD: $($_.Exception.Message)" "Red"
-        return $false
+        Write-Log "BLAD: $($_.Exception.GetBaseException().Message)" "Red"
+        return
     }
+    $script:updateShell = $shell
+    $script:updateInvocation = $invocation
+    $script:lblStatus.Text = "Status: pobieranie..."
+    $script:lblStatus.ForeColor = [System.Drawing.Color]::Orange
+    Update-Controls
+    $script:completionTimer.Start()
+}
+
+function Complete-Update {
+    if (-not $script:updateInvocation -or -not $script:updateInvocation.IsCompleted) { return $false }
+    $script:completionTimer.Stop()
+    try {
+        $result = $script:updateShell.EndInvoke($script:updateInvocation)
+        $info = $result[0]
+        if ($null -eq $info) { throw 'Brak wyniku aktualizacji.' }
+        $script:lblVersion.Text = "Wersja danych: $($info.Version)"
+        $script:lblPlayers.Text = "Graczy na liscie: $($info.PlayerCount)"
+        $script:lblLast.Text = "Ostatnie sprawdzenie: $(Get-Date -Format 'HH:mm:ss')"
+        if ($info.Status -eq 'OlderVersion') {
+            $script:lblStatus.Text = "Status: pominieto starsza wersje"
+            $script:lblStatus.ForeColor = [System.Drawing.Color]::Orange
+            Write-Log "Pominieto starsza wersje $($info.DownloadedVersion). Zostaje $($info.Version)." "Orange"
+        } else {
+            $script:lblStatus.Text = if ($info.Status -eq 'Unchanged') { "Status: lista aktualna" } else { "Status: OK" }
+            $script:lblStatus.ForeColor = [System.Drawing.Color]::LightGreen
+            Write-Log "$($script:lblStatus.Text)  v=$($info.Version)  graczy=$($info.PlayerCount)" "LightGreen"
+        }
+    } catch {
+        $script:lblStatus.Text = "Status: BLAD"
+        $script:lblStatus.ForeColor = [System.Drawing.Color]::Red
+        Write-Log "BLAD: $($_.Exception.GetBaseException().Message)" "Red"
+    } finally {
+        $script:updateShell.Dispose()
+        $script:updateShell = $null
+        $script:updateInvocation = $null
+        Update-Controls
+    }
+    return $true
 }
 
 function Set-Running {
     param([bool]$on)
     $script:running = $on
-    $script:txtPath.ReadOnly = $on
-    $script:btnBrowse.Enabled = -not $on
+    Update-Controls
     if ($on) {
         $mins = [int]$script:numInterval.Value
         if ($mins -lt 1) { $mins = 1 }
-        $script:intervalMin = $mins
         $script:timer.Interval = $mins * 60 * 1000
         $script:timer.Start()
         $script:btnToggle.Text = "Stop auto"
         $script:btnToggle.BackColor = [System.Drawing.Color]::LightCoral
         Write-Log "Auto-update WLaczony co $mins min." "Cyan"
-        Update-Data | Out-Null
+        Update-Data
     } else {
         $script:timer.Stop()
         $script:btnToggle.Text = "Start auto"
@@ -187,10 +222,8 @@ $btnBrowse.Add_Click({
     $dlg = New-Object System.Windows.Forms.FolderBrowserDialog
     $dlg.Description = "Wybierz folder HuntLista (AddOns\HuntLista)"
     if ($dlg.ShowDialog() -eq "OK") {
-        $script:addonDir = $dlg.SelectedPath
-        $txtPath.Text = $script:addonDir
-        Save-Config
-        Write-Log "Sciezka: $script:addonDir"
+        $script:txtPath.Text = $dlg.SelectedPath
+        if (Set-AddonDirFromInput) { Write-Log "Sciezka: $script:addonDir" }
     }
 })
 $form.Controls.Add($btnBrowse)
@@ -222,9 +255,10 @@ $btnNow.FlatStyle = "Flat"
 $btnNow.BackColor = [System.Drawing.Color]::FromArgb(70, 100, 160)
 $btnNow.ForeColor = [System.Drawing.Color]::White
 $btnNow.Add_Click({
-    if (Set-AddonDirFromInput) { Update-Data | Out-Null }
+    if (Set-AddonDirFromInput) { Update-Data }
 })
 $form.Controls.Add($btnNow)
+$script:btnNow = $btnNow
 
 $btnToggle = New-Object System.Windows.Forms.Button
 $btnToggle.Text = "Start auto"
@@ -267,7 +301,7 @@ $form.Controls.Add($lblPlayers)
 $script:lblPlayers = $lblPlayers
 
 $lblLast = New-Object System.Windows.Forms.Label
-$lblLast.Text = "Ostatni update: -"
+$lblLast.Text = "Ostatnie sprawdzenie: -"
 $lblLast.Location = New-Object System.Drawing.Point(16, 194)
 $lblLast.AutoSize = $true
 $form.Controls.Add($lblLast)
@@ -291,8 +325,14 @@ $form.Controls.Add($box)
 $script:box = $box
 
 $timer = New-Object System.Windows.Forms.Timer
-$timer.Add_Tick({ Update-Data | Out-Null })
+$timer.Add_Tick({ Update-Data })
 $script:timer = $timer
+$completionTimer = New-Object System.Windows.Forms.Timer
+$completionTimer.Interval = 100
+$completionTimer.Add_Tick({
+    if ((Complete-Update) -and $script:closing) { $form.Close() }
+})
+$script:completionTimer = $completionTimer
 
 $script:addonDir = Find-AddonDir
 if ($script:addonDir) {
@@ -304,8 +344,21 @@ if ($script:addonDir) {
 Write-Log "Gotowy. Kliknij Update teraz albo Start auto."
 
 $form.Add_FormClosing({
+    param($sender, $eventArgs)
     $script:timer.Stop()
-    Save-Config
+    if ($script:updateInvocation) {
+        # Let the worker release the file lock and remove temporary files.
+        $eventArgs.Cancel = $true
+        $script:closing = $true
+        Update-Controls
+        $script:lblStatus.Text = "Status: zamykanie po zakonczeniu aktualizacji..."
+    }
 })
 
-[void]$form.ShowDialog()
+try {
+    [void]$form.ShowDialog()
+} finally {
+    $completionTimer.Dispose()
+    $timer.Dispose()
+    $form.Dispose()
+}

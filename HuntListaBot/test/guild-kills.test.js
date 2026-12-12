@@ -18,11 +18,12 @@ function client(name, options)
         units = { player = { guid = 'Player-1-' .. name }, pet = { guid = 'Pet-1-' .. name } } }
     local env = setmetatable({}, { __index = _G })
     env._G = env
-    env.HuntListaDB = {}
+    env.HuntListaDB = { kills = options.kills }
     env.HuntLista_Data = { version = 'test', players = {
         ['Mega Enemy'] = {}, ['Mega Rival'] = {}, ['Bad Guy'] = {}, ['Tollwütige Fledermaus'] = {},
         ['Case Conflict'] = {}, ['case conflict'] = {}, ['Mega Enemy-Slayer'] = {}
     }}
+    for _, name in ipairs(options.extraPlayers or {}) do env.HuntLista_Data.players[name] = {} end
     env.HuntLista_Lookup = {}
     env.SlashCmdList = {}
     env.strlower = string.lower
@@ -180,15 +181,45 @@ test('watching a target die does not count a kill; chat confirmation counts once
     `);
 });
 
-test('legacy abbreviated counts are readable for a unique full name', () => {
+test('unique abbreviated counts migrate at load and stay consistent through a kill and reset', () => {
     scenario(`
-        local alice = client('Alice')
-        alice.env.HuntListaDB.kills.bad = { count = 2 }
-        alice.env.HuntListaDB.kills.mega = { count = 3 }
-        assert(alice.env.HuntLista:GetKillCount('Bad Guy') == 2)
-        assert(alice.env.HuntLista:GetKillCount('Mega Enemy') == 0)
-        assert(alice.env.HuntLista:GetKillCount('Mega Rival') == 0)
-        assert(alice.env.HuntLista:GetTotalKills() == 5)
+        local alice = client('Alice', { kills = {
+            bad = { count = 2, lastAt = 90 },
+            ['bad guy'] = { count = 1, lastAt = 70 },
+            ['tollwütige'] = { count = 4, lastAt = 80 },
+        } })
+        local kills = alice.env.HuntListaDB.kills
+        assert(not kills.bad and not kills['tollwütige'])
+        assert(kills['bad guy'].lastAt == 90 and kills['bad guy'].name == 'Bad Guy')
+        assert(kills['tollwütige fledermaus'].lastAt == 80)
+        alice:event('ADDON_LOADED', 'HuntLista')
+        assert(alice.env.HuntLista:GetKillCount('Bad Guy') == 3)
+        assert(alice.env.HuntLista:GetTotalKills() == 7)
+        alice:command('kill Bad Guy')
+        assert(alice.env.HuntLista:GetKillCount('Bad Guy') == 4)
+        assert(alice.env.HuntLista:GetTotalKills() == 8)
+        alice:command('killreset Bad Guy')
+        assert(alice.env.HuntLista:GetKillCount('Bad Guy') == 0)
+        assert(alice.env.HuntLista:GetTotalKills() == 4)
+        alice:command('killreset Tollwütige Fledermaus')
+        assert(alice.env.HuntLista:GetTotalKills() == 0)
+    `);
+});
+
+test('ambiguous and exact short-name counts stay separate from full names', () => {
+    scenario(`
+        local alice = client('Alice', {
+            extraPlayers = {'Bad'},
+            kills = { mega = {count = 3}, bad = {count = 2}, case = {count = 1} },
+        })
+        local env = alice.env
+        assert(env.HuntLista:GetKillCount('Bad') == 2 and env.HuntLista:GetKillCount('Bad Guy') == 0)
+        assert(env.HuntLista:GetKillCount('Mega Enemy') == 0 and env.HuntLista:GetKillCount('Mega Rival') == 0)
+        assert(env.HuntLista:GetKillCount('Case Conflict') == 0)
+        alice:command('kill Mega Enemy')
+        alice:command('killreset Mega Enemy')
+        assert(env.HuntListaDB.kills.mega.count == 3 and env.HuntListaDB.kills.case.count == 1)
+        assert(env.HuntLista:GetTotalKills() == 6)
     `);
 });
 

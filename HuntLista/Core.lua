@@ -6,7 +6,7 @@ local addonName, ns = ...
 HuntLista = HuntLista or {}
 local HL = HuntLista
 
-HL.version = "1.3.11"
+HL.version = "1.3.12"
 HL.dataVersion = (HuntLista_Data and HuntLista_Data.version) or "brak"
 
 local defaults = {
@@ -168,6 +168,7 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if loaded == addonName then
             InitDB()
             RebuildLookup()
+            if HL.MigrateLocalKills then HL:MigrateLocalKills() end
             print("|cff00ff00Hunt Lista|r zaladowane. Wersja: |cffffff00" .. HL.version .. "|r  dane: " .. HL.dataVersion .. " (" .. HL:GetPlayerCount() .. " graczy)")
             print("Komenda: |cffffff00/hl|r")
         end

@@ -14,6 +14,8 @@ Prosty programik do aktualizacji listy graczy **bez ręcznego ściągania** z Gi
 - Pobiera najnowszy `Data.lua` z repozytorium:  
   https://github.com/frethborn/HuntLista
 - Sprawdza UTF-8, składnię i strukturę danych bez wykonywania kodu Lua
+- Wymaga pliku `HuntLista.toc` w wybranym folderze
+- Pomija pobraną starszą wersję, gdy obie wersje mają format bota YYYY-MM-DD.N
 - Podmienia poprawny plik atomowo; błędne pobranie nie zmienia zainstalowanych danych
 - Zachowuje poprzedni poprawny plik jako `Data.lua.bak`; uszkodzony lokalny plik nie nadpisuje tej kopii
 - Pokazuje wersję danych

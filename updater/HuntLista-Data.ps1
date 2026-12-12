@@ -12,6 +12,8 @@ namespace HuntLista {
         public string Version;
         public string LastUpdate;
         public int PlayerCount;
+        public string Status;
+        public string DownloadedVersion;
     }
 
     // Reads only the literal data format accepted by HuntListaBot/data.js.
@@ -20,6 +22,7 @@ namespace HuntLista {
         private readonly string text;
         private int pos;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
+        private static readonly Regex DataVersion = new Regex(@"\A([0-9]{4}-[0-9]{2}-[0-9]{2})\.([0-9]+)\z");
         private static readonly HashSet<string> Reserved = new HashSet<string>(
             "and break do else elseif end false for function if in local nil not or repeat return then true until while".Split(' '));
 
@@ -171,9 +174,29 @@ namespace HuntLista {
             }
             return new UpdateDataInfo { Version = (string)data["version"], LastUpdate = (string)data["lastUpdate"], PlayerCount = players.Count };
         }
+
+        public static bool IsOlderVersion(string downloaded, string installed) {
+            var candidate = DataVersion.Match(downloaded);
+            var current = DataVersion.Match(installed);
+            // Legacy version labels have no defined ordering.
+            if (!candidate.Success || !current.Success) return false;
+            int date = String.CompareOrdinal(candidate.Groups[1].Value, current.Groups[1].Value);
+            if (date != 0) return date < 0;
+            string candidateRevision = candidate.Groups[2].Value.TrimStart('0');
+            string currentRevision = current.Groups[2].Value.TrimStart('0');
+            if (candidateRevision.Length != currentRevision.Length)
+                return candidateRevision.Length < currentRevision.Length;
+            return String.CompareOrdinal(candidateRevision, currentRevision) < 0;
+        }
     }
 }
 '@
+}
+
+function Test-HuntListaAddonDir {
+    param([string]$Path)
+    return $Path -and (Test-Path -LiteralPath $Path -PathType Container) -and
+        (Test-Path -LiteralPath (Join-Path $Path 'HuntLista.toc') -PathType Leaf)
 }
 
 function Save-HuntListaData {
@@ -182,7 +205,7 @@ function Save-HuntListaData {
     $info = [HuntLista.UpdateDataParser]::Parse($Content)
     $target = [System.IO.Path]::GetFullPath($TargetPath)
     $directory = [System.IO.Path]::GetDirectoryName($target)
-    if (-not [System.IO.Directory]::Exists($directory)) { throw 'Folder addona nie istnieje.' }
+    if (-not (Test-HuntListaAddonDir $directory)) { throw 'W folderze addona brakuje pliku HuntLista.toc.' }
     $stage = Join-Path $directory ('.HuntLista-' + [guid]::NewGuid().ToString('N') + '.tmp')
     $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
     try {
@@ -192,8 +215,16 @@ function Save-HuntListaData {
             $oldBytes = [System.IO.File]::ReadAllBytes($target)
             try {
                 $oldContent = $utf8.GetString($oldBytes)
-                [void][HuntLista.UpdateDataParser]::Parse($oldContent)
-                if ($oldContent -ceq $Content) { return $info }
+                $installed = [HuntLista.UpdateDataParser]::Parse($oldContent)
+                if ($oldContent -ceq $Content) {
+                    $info.Status = 'Unchanged'
+                    return $info
+                }
+                if ([HuntLista.UpdateDataParser]::IsOlderVersion($info.Version, $installed.Version)) {
+                    $installed.Status = 'OlderVersion'
+                    $installed.DownloadedVersion = $info.Version
+                    return $installed
+                }
                 $backup = $target + '.bak'
             } catch [System.FormatException] {
                 # Preserve an existing good backup when repairing invalid local data.
@@ -212,6 +243,7 @@ function Save-HuntListaData {
         } else {
             [System.IO.File]::Move($stage, $target)
         }
+        $info.Status = 'Updated'
         return $info
     } finally {
         if ([System.IO.File]::Exists($stage)) { [System.IO.File]::Delete($stage) }
@@ -243,6 +275,7 @@ function Update-HuntListaData {
     $ErrorActionPreference = 'Stop'
     $target = [System.IO.Path]::GetFullPath($TargetPath)
     $directory = [System.IO.Path]::GetDirectoryName($target)
+    if (-not (Test-HuntListaAddonDir $directory)) { throw 'W folderze addona brakuje pliku HuntLista.toc.' }
     $download = Join-Path $directory ('.HuntLista-download-' + [guid]::NewGuid().ToString('N') + '.tmp')
     # Acquire before downloading so a delayed response cannot overwrite a newer response.
     $lock = Open-HuntListaUpdateLock -Path ($target + '.update.lock')

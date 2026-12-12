@@ -53,8 +53,27 @@ Case 'rejected syntax fixtures never replace installed data or its backup' {
     Same $backup $original
 }
 Case 'no-op preserves previous backup' {
-    Save-HuntListaData -Content $next -TargetPath $target | Out-Null
+    $info = Save-HuntListaData -Content $next -TargetPath $target
+    Check ($info.Status -eq 'Unchanged') 'Identical data was reported as updated'
     Same $backup $original
+}
+Case 'ordered versions protect both installed data and backup' {
+    $versionTarget = Join-Path $FixtureDirectory 'versioned.lua'
+    $v9 = $original.Replace('test-v1', '2026-12-10.9')
+    $v10 = $original.Replace('test-v1', '2026-12-10.10')
+    $nextDay = $original.Replace('test-v1', '2026-12-11.1')
+    Save-HuntListaData -Content $v9 -TargetPath $versionTarget | Out-Null
+    $info = Save-HuntListaData -Content $v10 -TargetPath $versionTarget
+    Check ($info.Status -eq 'Updated') 'Revision 10 must follow revision 9'
+    $info = Save-HuntListaData -Content $v9 -TargetPath $versionTarget
+    Check ($info.Status -eq 'OlderVersion' -and $info.Version -eq '2026-12-10.10' -and $info.DownloadedVersion -eq '2026-12-10.9') 'Wrong skipped-version metadata'
+    Same $versionTarget $v10
+    Same ($versionTarget + '.bak') $v9
+    Save-HuntListaData -Content $nextDay -TargetPath $versionTarget | Out-Null
+    $info = Save-HuntListaData -Content $v10 -TargetPath $versionTarget
+    Check ($info.Status -eq 'OlderVersion') 'An older date with a higher revision was accepted'
+    Same $versionTarget $nextDay
+    Same ($versionTarget + '.bak') $v10
 }
 Case 'repair invalid local data without backing it up' {
     [System.IO.File]::WriteAllText($target, 'HuntLista_Data = {', $utf8)
@@ -109,87 +128,185 @@ Case 'valid UTF-8 download uses parsed metadata and atomic backup' {
     Same $backup $next
 }
 
-# Exercise the GUI update handler without showing a window.
+# Exercise the GUI handlers with their real PowerShell worker and a controlled download.
 Add-Type -AssemblyName System.Drawing
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $RepositoryRoot 'auto-updater/HuntLista-AutoUpdater.ps1'), [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'GUI script syntax error'
-$handler = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Update-Data' }, $true)
-. ([scriptblock]::Create($handler.Extent.Text))
+foreach ($functionName in @('Find-AddonDir', 'Save-Config', 'Set-AddonDirFromInput', 'Update-Controls', 'Update-Data', 'Complete-Update', 'Set-Running')) {
+    $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
 function Write-Log { param($msg, $color) }
+function EventHandler($Event, $Control) {
+    $handler = $ast.Find({ param($node)
+        $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+        $node.Member.Value -eq $Event -and $node.Expression.VariablePath.UserPath -eq $Control
+    }, $true)
+    return $handler.Arguments[0].ScriptBlock.GetScriptBlock()
+}
+function New-TestTimer {
+    $timer = [pscustomobject]@{ Interval = 0; Active = $false }
+    $timer | Add-Member ScriptMethod Start { $this.Active = $true }
+    $timer | Add-Member ScriptMethod Stop { $this.Active = $false }
+    return $timer
+}
+function Wait-Fixture([scriptblock]$Condition) {
+    $timeout = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (& $Condition)) {
+        Check ($timeout.Elapsed.TotalSeconds -lt 6) 'Timed out waiting for the GUI worker'
+        Start-Sleep -Milliseconds 20
+    }
+}
+function Finish-GuiUpdate {
+    Wait-Fixture { $script:updateInvocation.IsCompleted }
+    Check (Complete-Update) 'No completed GUI update'
+    Check (-not $script:completionTimer.Active -and -not $script:updateShell -and -not $script:updateInvocation) 'Worker resources retained'
+}
+
+$helperPath = Join-Path $FixtureDirectory 'gui-helper.ps1'
+Copy-Item -LiteralPath (Join-Path $RepositoryRoot 'auto-updater/HuntLista-Data.ps1') -Destination (Join-Path $FixtureDirectory 'gui-real-helper.ps1')
+@'
+. (Join-Path $PSScriptRoot 'gui-real-helper.ps1')
+$script:guiFixtureRoot = $PSScriptRoot
+function Invoke-WebRequest {
+    param($Uri, [switch]$UseBasicParsing, $TimeoutSec, $OutFile, $ErrorAction)
+    $gate = Join-Path $script:guiFixtureRoot 'gui-paused'
+    if ([System.IO.File]::Exists($gate)) {
+        [System.IO.File]::WriteAllText((Join-Path $script:guiFixtureRoot 'gui-started'), '')
+        $timeout = [Diagnostics.Stopwatch]::StartNew()
+        while ([System.IO.File]::Exists($gate)) {
+            if ($timeout.Elapsed.TotalSeconds -ge 8) { throw 'Fixture did not release the download' }
+            Start-Sleep -Milliseconds 20
+        }
+    }
+    [System.IO.File]::Copy((Join-Path $script:guiFixtureRoot 'gui-remote.lua'), $OutFile)
+}
+'@ | Set-Content -LiteralPath $helperPath -Encoding UTF8
+$guiRemote = Join-Path $FixtureDirectory 'gui-remote.lua'
+$ConfigPath = Join-Path $FixtureDirectory 'gui-config.txt'
 $RawUrl = 'https://unused.invalid/'
 $script:addonDir = $FixtureDirectory
+$script:running = $false
+$script:closing = $false
+$script:updateShell = $null
+$script:updateInvocation = $null
 $script:lblStatus = [pscustomobject]@{ Text = ''; ForeColor = $null }
 $script:lblVersion = [pscustomobject]@{ Text = '' }
 $script:lblPlayers = [pscustomobject]@{ Text = '' }
 $script:lblLast = [pscustomobject]@{ Text = '' }
+$script:txtPath = [pscustomobject]@{ Text = ''; ReadOnly = $false }
+$script:btnBrowse = [pscustomobject]@{ Enabled = $true }
+$script:btnNow = [pscustomobject]@{ Enabled = $true }
+$script:btnToggle = [pscustomobject]@{ Enabled = $true; Text = ''; BackColor = $null }
+$script:numInterval = [pscustomobject]@{ Value = 5 }
+$script:timer = New-TestTimer
+$script:completionTimer = New-TestTimer
+$form = [pscustomobject]@{ Closed = $false }
+$form | Add-Member ScriptMethod Close { $this.Closed = $true }
+
 Case 'GUI reports rejected data as failure and does not change files' {
-    $script:downloadBytes = $utf8.GetBytes('HuntLista_Data = {')
-    Check ((Update-Data) -eq $false) 'GUI claimed success'
+    [System.IO.File]::WriteAllText($guiRemote, 'HuntLista_Data = {', $utf8)
+    Update-Data
+    Finish-GuiUpdate
     Check ($script:lblStatus.Text -eq 'Status: BLAD') 'GUI did not report failure'
     Same $target $original
     Same $backup $next
 }
 Case 'GUI reports parsed metadata only after success' {
-    $script:downloadBytes = $utf8.GetBytes($next)
-    Check ((Update-Data) -eq $true) 'GUI rejected valid data'
+    [System.IO.File]::WriteAllText($guiRemote, $next, $utf8)
+    Update-Data
+    Finish-GuiUpdate
+    Check ($script:lblStatus.Text -eq 'Status: OK') 'GUI rejected valid data'
     Check ($script:lblVersion.Text -eq 'Wersja danych: test-v2') 'GUI version mismatch'
     Check ($script:lblPlayers.Text -eq 'Graczy na liscie: 1') 'GUI player count mismatch'
     Same $target $next
     Same $backup $original
 }
-foreach ($functionName in @('Save-Config', 'Set-AddonDirFromInput', 'Set-Running')) {
-    $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
-    . ([scriptblock]::Create($definition.Extent.Text))
-}
-function ClickHandler($Name) {
-    $click = $ast.Find({ param($node)
-        $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-        $node.Member.Value -eq 'Add_Click' -and $node.Expression.VariablePath.UserPath -eq $Name
-    }, $true)
-    return $click.Arguments[0].ScriptBlock.GetScriptBlock()
-}
-$ConfigPath = Join-Path $FixtureDirectory 'gui-config.txt'
-$script:txtPath = [pscustomobject]@{ Text = ''; ReadOnly = $false }
-$script:btnBrowse = [pscustomobject]@{ Enabled = $true }
-$script:btnToggle = [pscustomobject]@{ Text = ''; BackColor = $null }
-$script:numInterval = [pscustomobject]@{ Value = 5 }
-$script:timer = [pscustomobject]@{ Interval = 0; Active = $false }
-$script:timer | Add-Member ScriptMethod Start { $this.Active = $true }
-$script:timer | Add-Member ScriptMethod Stop { $this.Active = $false }
 $guiDirectory = Join-Path $FixtureDirectory 'gui-path[1]'
 [void][System.IO.Directory]::CreateDirectory($guiDirectory)
+$guiTarget = Join-Path $guiDirectory 'Data.lua'
 try {
+    Case 'existing directory without TOC is rejected before downloading or saving the path' {
+        $script:txtPath.Text = $guiDirectory
+        & (EventHandler 'Add_Click' 'btnNow')
+        Check ($script:lblStatus.Text -eq 'Status: BLAD' -and -not $script:updateInvocation) 'GUI accepted the wrong folder'
+        Check (-not [System.IO.File]::Exists($ConfigPath)) 'Invalid folder was saved to config'
+        Reject { Update-HuntListaData -Uri 'https://unused.invalid/' -TargetPath $guiTarget }
+        Reject { Save-HuntListaData -Content $original -TargetPath $guiTarget }
+        Check (-not [System.IO.File]::Exists($guiTarget) -and -not [System.IO.File]::Exists($guiTarget + '.update.lock')) 'Wrong folder was touched'
+    }
+    [System.IO.File]::WriteAllText((Join-Path $guiDirectory 'HuntLista.toc'), '')
     Case 'Update now uses the edited literal directory instead of cached state' {
         $script:addonDir = $FixtureDirectory
         $script:txtPath.Text = $guiDirectory
-        $script:downloadBytes = $utf8.GetBytes($original)
-        & (ClickHandler 'btnNow')
+        [System.IO.File]::WriteAllText($guiRemote, $original, $utf8)
+        & (EventHandler 'Add_Click' 'btnNow')
+        Finish-GuiUpdate
         Check ($script:addonDir -ceq $guiDirectory) 'Stale GUI directory retained'
-        Same (Join-Path $guiDirectory 'Data.lua') $original
+        Check ((Find-AddonDir) -ceq $guiDirectory) 'Saved GUI directory did not restore literally'
+        Same $guiTarget $original
         Same $target $next
     }
-    Case 'Start uses the edited path and freezes path editing until Stop' {
-        $script:addonDir = $FixtureDirectory
-        $script:running = $false
-        $script:txtPath.Text = $guiDirectory
-        & (ClickHandler 'btnToggle')
-        Check ($script:addonDir -ceq $guiDirectory -and $script:timer.Active) 'Start used the wrong directory'
-        Check ($script:txtPath.ReadOnly -and -not $script:btnBrowse.Enabled) 'Running path can still be edited'
+    Case 'GUI reports a skipped download using the installed metadata' {
+        $installed = $original.Replace('test-v1', '2026-12-10.10')
+        [System.IO.File]::WriteAllText($guiTarget, $installed, $utf8)
+        [System.IO.File]::WriteAllText($guiRemote, $original.Replace('test-v1', '2026-12-10.9'), $utf8)
+        & (EventHandler 'Add_Click' 'btnNow')
+        Finish-GuiUpdate
+        Check ($script:lblStatus.Text -eq 'Status: pominieto starsza wersje') 'Older download was not reported'
+        Check ($script:lblVersion.Text -eq 'Wersja danych: 2026-12-10.10') 'GUI did not show installed version'
+        Same $guiTarget $installed
+        Check (-not [System.IO.File]::Exists($guiTarget + '.bak')) 'Skipped update created a backup'
     }
-    Case 'Stop works when the configured directory no longer exists' {
-        $script:addonDir = Join-Path $FixtureDirectory 'missing-addon'
-        & (ClickHandler 'btnToggle')
-        Check (-not $script:timer.Active -and -not $script:running) 'Stop rejected a missing directory'
-        Check (-not $script:txtPath.ReadOnly -and $script:btnBrowse.Enabled) 'Path editing not restored'
+    Case 'manual and scheduled updates cannot overlap, and Stop works during a slow download' {
+        $gate = Join-Path $FixtureDirectory 'gui-paused'
+        $started = Join-Path $FixtureDirectory 'gui-started'
+        [System.IO.File]::WriteAllText($gate, '')
+        $script:addonDir = $FixtureDirectory
+        $script:txtPath.Text = $guiDirectory
+        try {
+            & (EventHandler 'Add_Click' 'btnToggle')
+            Wait-Fixture { [System.IO.File]::Exists($started) }
+            Check ($script:addonDir -ceq $guiDirectory -and $script:timer.Active) 'Start used the wrong directory'
+            Check ($script:txtPath.ReadOnly -and -not $script:btnBrowse.Enabled -and -not $script:btnNow.Enabled) 'Update controls not locked while busy'
+            $invocation = $script:updateInvocation
+            & (EventHandler 'Add_Tick' 'timer')
+            & (EventHandler 'Add_Click' 'btnNow')
+            Check ([object]::ReferenceEquals($invocation, $script:updateInvocation)) 'Started another download'
+            Check (-not (Complete-Update) -and $script:completionTimer.Active) 'Completion blocked before download was ready'
+            & (EventHandler 'Add_Click' 'btnToggle')
+            Check (-not $script:timer.Active -and -not $script:running -and -not $invocation.IsCompleted) 'Stop waited for the download'
+            Check ($script:txtPath.ReadOnly -and -not $script:btnToggle.Enabled) 'Busy controls unlocked too soon'
+        } finally {
+            [System.IO.File]::Delete($gate)
+        }
+        Finish-GuiUpdate
+        Check (-not $script:txtPath.ReadOnly -and $script:btnBrowse.Enabled -and $script:btnNow.Enabled) 'Idle controls not restored'
     }
     Case 'invalid edited path cannot silently update the old directory' {
         $script:addonDir = $FixtureDirectory
         $script:txtPath.Text = Join-Path $FixtureDirectory 'missing-addon'
-        $script:downloadBytes = $utf8.GetBytes($original)
-        & (ClickHandler 'btnNow')
+        & (EventHandler 'Add_Click' 'btnNow')
         Same $target $next
         Check ($script:lblStatus.Text -eq 'Status: BLAD') 'Missing directory not reported'
+    }
+    Case 'closing waits asynchronously for the worker and then closes the form' {
+        $gate = Join-Path $FixtureDirectory 'gui-paused'
+        [System.IO.File]::WriteAllText($gate, '')
+        $script:txtPath.Text = $guiDirectory
+        try {
+            & (EventHandler 'Add_Click' 'btnToggle')
+            $closeArgs = [pscustomobject]@{ Cancel = $false }
+            & (EventHandler 'Add_FormClosing' 'form') $form $closeArgs
+            Check ($closeArgs.Cancel -and $script:closing -and -not $script:timer.Active -and -not $form.Closed) 'Close did not defer while downloading'
+            Check (-not $script:btnToggle.Enabled) 'Controls still allowed starting an update while closing'
+        } finally {
+            [System.IO.File]::Delete($gate)
+        }
+        Wait-Fixture { $script:updateInvocation.IsCompleted }
+        & (EventHandler 'Add_Tick' 'completionTimer')
+        Check ($form.Closed -and -not $script:updateInvocation -and -not $script:completionTimer.Active) 'Close did not complete after the download'
     }
     Check (-not [System.IO.File]::Exists((Join-Path $guiDirectory 'Data.lua.update.lock'))) 'GUI update lock leaked'
     Check (@(Get-ChildItem -LiteralPath $guiDirectory -Filter '.HuntLista-*.tmp').Count -eq 0) 'GUI staging file leaked'
