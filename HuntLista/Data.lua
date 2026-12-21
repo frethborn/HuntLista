@@ -4,8 +4,8 @@
 -- ============================================================
 
 HuntLista_Data = {
-    version = "2026-12-10.3",
-    lastUpdate = "2026-12-10 18:49",
+    version = "2026-12-21.1",
+    lastUpdate = "2026-12-21 18:23",
     updatedBy = "DiscordBot",
 
     players = {
@@ -13,6 +13,15 @@ HuntLista_Data = {
             reason = "",
             addedBy = "jacait",
             addedAt = "2026-12-05",
+            note = "",
+            kills = "0",
+            lastKillBy = "",
+            lastKillAt = "",
+        },
+        ["Aejax Savu"] = {
+            reason = "debil jebany bezręki uratował go tylko level 60 i gear bo prawie napierdoliłem pedała ale mi krytnął i chuj jestem martwy neich sie zapierdoli matka jego w mojej spermie sie tarzała szmata brzydka",
+            addedBy = "jacait",
+            addedAt = "2026-12-21",
             note = "",
             kills = "0",
             lastKillBy = "",
