@@ -4,8 +4,8 @@
 -- ============================================================
 
 HuntLista_Data = {
-    version = "2026-12-21.1",
-    lastUpdate = "2026-12-21 18:23",
+    version = "2026-12-21.2",
+    lastUpdate = "2026-12-21 23:20",
     updatedBy = "DiscordBot",
 
     players = {
@@ -535,6 +535,15 @@ HuntLista_Data = {
             reason = "netanyahu",
             addedBy = "frethborn",
             addedAt = "2026-11-12",
+            note = "",
+            kills = "0",
+            lastKillBy = "",
+            lastKillAt = "",
+        },
+        ["Nabozar Obolashvlli"] = {
+            reason = "kurwa jebana rogal co mnie bije jak bije sie z mobem na alt tabie oby zdechł",
+            addedBy = "jacait",
+            addedAt = "2026-12-21",
             note = "",
             kills = "0",
             lastKillBy = "",
