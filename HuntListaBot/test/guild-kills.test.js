@@ -513,3 +513,67 @@ test('native detection respects toggles and retries a failed guild send without 
         assert(alice.env.HuntLista:GetTotalKills() == 2 and #world.packets == 2)
     `);
 });
+
+test('legacy kill migration runs once, so a removed short nick never passes its kills to someone else', () => {
+    scenario(`
+        local alice = client('Alice', { extraPlayers = {'Bad'}, kills = { bad = { count = 4, name = 'Bad' } } })
+        local env = alice.env
+        env.HuntLista_Data.players['Bad'] = nil
+        alice:event('ADDON_LOADED', 'HuntLista')
+        assert(env.HuntLista:GetKillCount('Bad Guy') == 0 and env.HuntListaDB.kills.bad.count == 4)
+        assert(env.HuntLista:GetTotalKills() == 4)
+    `);
+});
+
+test('kills saved under keys with uppercase non-ASCII letters move to the new key', () => {
+    scenario(`
+        local alice = client('Alice', { extraPlayers = {'Łukasz Kowal'}, kills = {
+            ['Łukasz kowal'] = { count = 2, lastAt = 5 }, ['łukasz kowal'] = { count = 1, lastAt = 9 },
+        } })
+        assert(alice.env.HuntLista:GetKillCount('Łukasz Kowal') == 3)
+        assert(alice.env.HuntLista:GetTotalKills() == 3)
+        assert(alice.env.HuntListaDB.kills['łukasz kowal'].lastAt == 9)
+    `);
+});
+
+test('own guild messages are recognized by sender, so late echoes stay silent and other killers are shown', () => {
+    scenario(`
+        for i, sender in ipairs({'Alice Archer', 'Alice Archer-SomeRealm', 'Alice-Archer', 'AliceArcher-SomeRealm'}) do
+            local alice = client(sender)
+            alice:unit('player', 'Player-1-A' .. i, 'Alice', 'Archer')
+            alice.env.GetNormalizedRealmName = function() return 'SomeRealm' end
+            alice:chat('You have slain Mega Enemy.')
+            assert(#alice.alerts == 1)
+            local echo = world.packets[#world.packets]
+            alice:packet({ prefix = echo.prefix, message = echo.message, channel = 'GUILD', sender = 'Bob Warrior-SomeRealm' })
+            assert(#alice.alerts == 2, 'another killer of the same victim must be shown')
+            world.now = world.now + 10
+            alice:packet(echo)
+            assert(#alice.alerts == 2, 'late own echo for ' .. sender)
+            alice:packet({ prefix = echo.prefix, message = echo.message, channel = 'GUILD', sender = 'Alice Archer-Smith' })
+            assert(#alice.alerts == 3, 'a different surname is another player')
+        end
+    `);
+});
+
+test('a sender with only the first name is treated as own only right after an own kill', () => {
+    scenario(`
+        local alice = client('Alice')
+        alice:unit('player', 'Player-1-A', 'Alice', 'Archer')
+        alice:chat('You have slain Mega Enemy.')
+        local echo = world.packets[1]
+        alice:packet(echo)
+        assert(#alice.alerts == 1)
+        world.now = world.now + 10
+        alice:packet(echo)
+        assert(#alice.alerts == 2)
+    `);
+});
+
+test('local kill summary says that it covers the whole account', () => {
+    scenario(`
+        local alice = client('Alice')
+        alice:command('kills')
+        assert(table.concat(alice.logs, '\\n'):find('wszystkie postacie na tym koncie', 1, true))
+    `);
+});

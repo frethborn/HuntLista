@@ -4,6 +4,9 @@ const { TextDecoder } = require('node:util');
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const metadata = ['version', 'lastUpdate', 'updatedBy'];
 const playerFields = ['reason', 'addedBy', 'addedAt', 'note', 'kills', 'lastKillBy', 'lastKillAt'];
+// Discord IDs of entry authors live in a trailing Lua comment, not in a player field:
+// updaters already installed by players reject files with unknown fields but skip comments.
+const authorIdsPrefix = '-- HuntLista-AuthorIds: ';
 
 function luaString(value) {
     if (typeof value !== 'string') throw new Error('Oczekiwano tekstu w danych listy.');
@@ -28,6 +31,18 @@ function checkFields(value, allowed, required = allowed) {
     }
 }
 
+function validateReason(reason) {
+    if (reason.length > 1024) throw new Error('Powód może mieć najwyżej 1024 znaki.');
+    // '|' starts WoW escape sequences (textures, links, colors) in every member's client.
+    if (reason.includes('|')) throw new Error('Powód nie może zawierać znaku |.');
+    return reason;
+}
+
+function validateAuthorId(id) {
+    if (typeof id !== 'string' || !/^\d{1,20}$/.test(id)) throw new Error('Niepoprawne ID autora wpisu.');
+    return id;
+}
+
 function validateData(data) {
     checkFields(data, [...metadata, 'players']);
     for (const key of metadata) luaString(data[key]);
@@ -36,10 +51,29 @@ function validateData(data) {
     }
     for (const [name, player] of Object.entries(data.players)) {
         if (!name.trim()) throw new Error('Pusty nick w Data.lua.');
-        checkFields(player, playerFields, []);
-        for (const value of Object.values(player)) luaString(value);
+        const { addedById, ...fields } = player;
+        if (addedById !== undefined) validateAuthorId(addedById);
+        checkFields(fields, playerFields, []);
+        for (const value of Object.values(fields)) luaString(value);
     }
     return data;
+}
+
+function readAuthorIds(comments, players) {
+    const lines = comments.filter(comment => comment.raw.startsWith(authorIdsPrefix));
+    if (!lines.length) return;
+    if (lines.length > 1) throw new Error('Powtórzona lista ID autorów w Data.lua.');
+    const pairs = JSON.parse(utf8.decode(Buffer.from(lines[0].raw.slice(authorIdsPrefix.length), 'latin1')));
+    if (!Array.isArray(pairs)) throw new Error('Niepoprawna lista ID autorów w Data.lua.');
+    for (const pair of pairs) {
+        if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string') {
+            throw new Error('Niepoprawna lista ID autorów w Data.lua.');
+        }
+        const [name, id] = pair;
+        validateAuthorId(id);
+        // An entry deleted by hand may leave its ID behind.
+        if (Object.hasOwn(players, name)) players[name].addedById = id;
+    }
 }
 
 function parseDataLua(content) {
@@ -47,7 +81,7 @@ function parseDataLua(content) {
         throw new Error('Niepoprawny lub zbyt duży Data.lua.');
     }
     const ast = luaparse.parse(Buffer.from(content.replace(/^\uFEFF/, ''), 'utf8').toString('latin1'), {
-        luaVersion: '5.1', encodingMode: 'pseudo-latin1', comments: false,
+        luaVersion: '5.1', encodingMode: 'pseudo-latin1', comments: true,
     });
     function literal(node, depth = 0) {
         if (node.type === 'StringLiteral') {
@@ -77,7 +111,12 @@ function parseDataLua(content) {
         return literal(statement.init[0]);
     });
     checkFields(values[1], []);
-    return validateData(values[0]);
+    for (const player of Object.values(values[0].players ?? {})) {
+        if (Object.hasOwn(player, 'addedById')) throw new Error('Niepoprawna struktura Data.lua.');
+    }
+    validateData(values[0]);
+    readAuthorIds(ast.comments, values[0].players);
+    return values[0];
 }
 
 function generateLua(data) {
@@ -91,6 +130,7 @@ HuntLista_Data = {
 `;
     for (const key of metadata) lua += `    ${key} = ${luaString(data[key])},\n`;
     lua += '\n    players = {\n';
+    const authorIds = [];
     for (const name of Object.keys(data.players).sort((a, b) => a.localeCompare(b))) {
         const p = data.players[name];
         // domyslne pola kill
@@ -100,8 +140,10 @@ HuntLista_Data = {
         lua += `        [${luaString(name)}] = {\n`;
         for (const key of playerFields) lua += `            ${key} = ${luaString(p[key] ?? '')},\n`;
         lua += '        },\n';
+        if (p.addedById) authorIds.push([name, p.addedById]);
     }
     lua += '    }\n}\n\nHuntLista_Lookup = {}\n';
+    if (authorIds.length) lua += authorIdsPrefix + JSON.stringify(authorIds) + '\n';
     parseDataLua(lua);
     return lua;
 }
@@ -144,6 +186,9 @@ function createDataStore(octokit, repository) {
                         await octokit.rest.repos.createOrUpdateFileContents({
                             ...repository, sha, content,
                             message: `Hunt Lista update ${data.version} (${Object.keys(data.players).length} graczy)`,
+                            // Octokit would repeat this PUT after a lost response. If the first one was
+                            // saved, the repeat gets 409 and the change would be applied twice below.
+                            request: { retries: 0 },
                         });
                         return { changed: true, data };
                     } catch (error) {
@@ -158,4 +203,4 @@ function createDataStore(octokit, repository) {
     };
 }
 
-module.exports = { luaString, validateNick, parseDataLua, generateLua, createDataStore };
+module.exports = { luaString, validateNick, validateReason, parseDataLua, generateLua, createDataStore };

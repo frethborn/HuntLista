@@ -65,10 +65,10 @@ end
 function HL:BroadcastGuildKill(name)
     if not Enabled() or not IsInGuild() or not ValidName(name, 128) then return false end
     -- RecordKill passes the canonical list name, including hyphenated surnames.
-    local info = HuntLista_Lookup and HuntLista_Lookup[strlower(name)]
+    local info = HuntLista_Lookup and HuntLista_Lookup[HL:LowerName(name)]
     if not info or not ValidName(info.name, 128) then return false end
     local victim = info.name
-    local key = strlower(victim)
+    local key = HL:LowerName(victim)
     local now = GetTime()
     Prune(recentSent, now)
     if recentSent[key] then return false end
@@ -83,6 +83,35 @@ function HL:BroadcastGuildKill(name)
     end
     HL.guildKillStatus = "gotowe"
     return true
+end
+
+local function Compact(name)
+    return (HL:LowerName(name):gsub("[%s%-]", ""))
+end
+
+local function RealmName(read)
+    local ok, realm = pcall(read or error)
+    return ok and PlainText(realm) and realm or nil
+end
+
+-- GUILD messages come back to the sender. The sender format (surname separator, realm
+-- suffix) is not documented for Forever, so compare names without spaces and hyphens.
+local function IsOwnMessage(sender, victimKey)
+    local full = HL:GetUnitFullName("player")
+    -- Without a readable own name, or with only its first part in the message,
+    -- a recent own report about the same victim is the best available evidence.
+    if not full then return recentSent[victimKey] ~= nil end
+
+    local from, own, first = Compact(sender), Compact(full), Compact(full:match("^%S+"))
+    local suffixes = { "" }
+    for _, realm in ipairs({ RealmName(GetNormalizedRealmName) or "", RealmName(GetRealmName) or "" }) do
+        if realm ~= "" then suffixes[#suffixes + 1] = Compact(realm) end
+    end
+    for _, suffix in ipairs(suffixes) do
+        if from == own .. suffix then return true end
+        if from == first .. suffix then return recentSent[victimKey] ~= nil end
+    end
+    return false
 end
 
 local frame = CreateFrame("Frame")
@@ -102,9 +131,9 @@ frame:SetScript("OnEvent", function(_, event, prefix, message, channel, sender)
     local now = GetTime()
     Prune(recentSent, now)
     Prune(recentReceived, now)
-    local victimKey = strlower(victim)
-    if recentSent[victimKey] then return end
-    local key = strlower(sender) .. "\t" .. victimKey
+    local victimKey = HL:LowerName(victim)
+    if IsOwnMessage(sender, victimKey) then return end
+    local key = HL:LowerName(sender) .. "\t" .. victimKey
     if recentReceived[key] then return end
     recentReceived[key] = now
     ShowKill(sender, victim)

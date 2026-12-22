@@ -17,7 +17,7 @@ const {
     PermissionFlagsBits, MessageFlags, Events,
 } = require('discord.js');
 const { Octokit } = require('octokit');
-const { createDataStore, validateNick } = require('./data');
+const { createDataStore, validateNick, validateReason } = require('./data');
 
 const DISCORD_TOKEN = process.env.DISCORD_TOKEN;
 const CLIENT_ID = process.env.CLIENT_ID;
@@ -187,6 +187,12 @@ async function respond(interaction, response) {
     else await interaction.reply({ ...payload, flags: MessageFlags.Ephemeral });
 }
 
+// Usernames can change and be taken over by someone else, so the ID decides when it is known.
+// Entries created before IDs were stored can only be matched by username.
+function isAuthor(entry, user) {
+    return entry.addedById ? entry.addedById === user.id : entry.addedBy === user.username;
+}
+
 async function commandReply(sub, interaction, nick, reason, update) {
     const user = interaction.user.username;
     const read = () => dataOperation(() => store.read());
@@ -209,6 +215,7 @@ async function commandReply(sub, interaction, nick, reason, update) {
                     lastKillBy: '',
                     lastKillAt: '',
                 };
+                if (interaction.user.id) data.players[key].addedById = interaction.user.id;
                 return undefined;
             }
             // An existing entry keeps its author, date and counters. Only the reason may change,
@@ -219,10 +226,12 @@ async function commandReply(sub, interaction, nick, reason, update) {
                 outcome = 'exists';
                 return false;
             }
-            if (author !== user && !mayModerate(interaction)) {
+            const own = isAuthor(entry, interaction.user);
+            if (!own && !mayModerate(interaction)) {
                 outcome = 'denied';
                 return false;
             }
+            if (own && interaction.user.id) entry.addedById = interaction.user.id;
             entry.reason = reason;
             outcome = 'updated';
             return undefined;
@@ -370,8 +379,7 @@ client.on('interactionCreate', async interaction => {
         let reason;
         try {
             nick = sub !== 'list' && sub !== 'kills' ? validateNick(interaction.options.getString('nick')) : null;
-            reason = sub === 'add' ? interaction.options.getString('powod') || '' : '';
-            if (reason.length > 1024) throw new Error('Powód może mieć najwyżej 1024 znaki.');
+            reason = sub === 'add' ? validateReason(interaction.options.getString('powod') || '') : '';
         } catch (error) {
             await respond(interaction, { content: error.message });
             return;

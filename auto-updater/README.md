@@ -10,7 +10,7 @@ i nadpisuje plik w folderze addona.
 3. Sprawdz / wybierz sciezke do folderu `HuntLista`
 4. Ustaw interwal (np. 5 minut)
 5. **Update teraz** = jednorazowo
-6. **Start auto** = petla co X minut
+6. **Start auto** = petla co X minut; zmiana interwalu dziala od razu
 
 Wybierz folder zawierający plik **HuntLista.toc**. Pobieranie i zapis działają w tle, po jednej aktualizacji naraz. **Stop auto** wstrzymuje kolejne aktualizacje. Bieżąca aktualizacja kończy się przed odblokowaniem pola ścieżki lub zamknięciem okna.
 

@@ -110,6 +110,8 @@ test('Windows PowerShell 5.1 validates Lua and preserves live data and backups o
     add('escaped line ending', literal('"first\\\r\nsecond"'), true);
     add('all supported escaped control bytes', literal('"\\a\\b\\f\\n\\r\\t\\v\\0009\\127"'), true);
     add('quoted keys and case-sensitive nicknames', `HuntLista_Data={['version']='v',['lastUpdate']='now',['updatedBy']='test',['players']={['and']={},['And']={}}} HuntLista_Lookup={}`, true);
+    add('author IDs in a comment', generateLua({ ...sample, players: {
+        'Tollwütige ]] Fledermaus': { reason: 'x', addedById: '123456789012345678' } } }), true);
     add('valid empty list', `HuntLista_Data={version='v',lastUpdate='',updatedBy='',players={}} HuntLista_Lookup={}`, true);
     add('long string key with a separate index token', `HuntLista_Data={version='v',lastUpdate='',updatedBy='',players={[ [=[Test]=] ]={}}} HuntLista_Lookup={}`, true);
     for (const [name, content] of [

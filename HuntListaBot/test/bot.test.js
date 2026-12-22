@@ -109,7 +109,8 @@ test('actual command handler recovers the remote list without reading any local 
 
 test('invalid nick and too-long reason do not write or report success', async () => {
     const bot = await startBot();
-    for (const [nick, reason] of [[' ', ''], ['Bad\nNick', ''], ['Bad|Nick', ''], ['Good Nick', 'x'.repeat(1025)]]) {
+    for (const [nick, reason] of [[' ', ''], ['Bad\nNick', ''], ['Bad|Nick', ''], ['Good Nick', 'x'.repeat(1025)],
+        ['Good Nick', '|TInterface\\Icons\\X:400|t']]) {
         const reply = await bot.command('add', nick, reason);
         assert.equal(reply.flags, discord.MessageFlags.Ephemeral);
         assert.equal(reply.embeds, undefined);
@@ -329,6 +330,35 @@ test('re-adding an existing player keeps author, date and kills; only the author
     assert.equal(moderated.embeds[0].data.fields[1].value, 'mod');
     assert.deepEqual({ ...stored() }, { ...before, reason: 'by moderator' });
     assert.equal(bot.writes, writes + 2);
+});
+
+test('entry ownership follows the Discord ID through username changes; old entries fall back to the username', async () => {
+    const bot = await startBot();
+    const member = (id, username) => ({
+        user: { id, username }, member: { roles: [] }, memberPermissions: new discord.PermissionsBitField(),
+    });
+    const stored = () => parseDataLua(bot.remote).players['Audit Player'];
+    await bot.command('add', 'Audit Player', 'original', 1, member('1', 'author'));
+    assert.equal(stored().addedById, '1');
+
+    const takenName = await bot.command('add', 'Audit Player', 'hijacked', 1, member('2', 'author'));
+    assert.match(takenName.content, /autor wpisu, Administrator lub moderator/);
+    const renamed = await bot.command('add', 'Audit Player', 'renamed', 1, member('1', 'new-name'));
+    assert.equal(renamed.embeds[0].data.title, 'Zaktualizowano powód');
+    assert.deepEqual([stored().reason, stored().addedBy], ['renamed', 'author']);
+
+    // An administrator's edit does not take the entry over.
+    await bot.command('add', 'Audit Player', 'by admin', 1, { user: { id: '3', username: 'admin' } });
+    assert.equal(stored().addedById, '1');
+
+    // An entry from before IDs were stored gets one on the first edit by its author.
+    const data = parseDataLua(bot.remote);
+    delete data.players['Audit Player'].addedById;
+    bot.remote = generateLua(data);
+    await bot.command('add', 'Audit Player', 'by admin again', 1, { user: { id: '3', username: 'admin' } });
+    assert.equal(stored().addedById, undefined);
+    await bot.command('add', 'Audit Player', 'claimed', 1, member('1', 'author'));
+    assert.equal(stored().addedById, '1');
 });
 
 test('info accepts a full nick or a unique first name and lists ambiguous matches', async () => {

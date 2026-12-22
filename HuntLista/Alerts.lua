@@ -82,12 +82,12 @@ function HL:CheckUnit(unit)
     if unit == "target" then setting = "alertOnTarget"
     elseif unit == "mouseover" then setting = "alertOnMouseover" end
     if not HuntListaDB[setting] then return end
-    local key = strlower(info.name)
+    local key = HL:LowerName(info.name)
     local now = GetTime()
     if lastAlert[key] and now - lastAlert[key] < ALERT_COOLDOWN then return end
     lastAlert[key] = now
 
-    local reason = (info.reason and info.reason ~= "") and (" - " .. info.reason) or ""
+    local reason = info.alertReason ~= "" and (" - " .. info.alertReason) or ""
     local msg = "|cffff0000[HUNT]|r |cffffff00" .. info.name .. "|r" .. reason
     if RaidNotice_AddMessage and RaidWarningFrame then
         pcall(RaidNotice_AddMessage, RaidWarningFrame, msg, ChatTypeInfo["RAID_WARNING"])
