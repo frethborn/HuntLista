@@ -4,8 +4,8 @@
 -- ============================================================
 
 HuntLista_Data = {
-    version = "2026-12-21.2",
-    lastUpdate = "2026-12-21 23:20",
+    version = "2026-12-22.1",
+    lastUpdate = "2026-12-22 00:06",
     updatedBy = "DiscordBot",
 
     players = {
@@ -751,6 +751,15 @@ HuntLista_Data = {
             reason = "jego nie bijemy owo",
             addedBy = "riolumt",
             addedAt = "2026-11-09",
+            note = "",
+            kills = "0",
+            lastKillBy = "",
+            lastKillAt = "",
+        },
+        ["Step Viroushi"] = {
+            reason = "glupia czarna kurwa lata po campie searing gorge i zabija kazdego",
+            addedBy = "jacait",
+            addedAt = "2026-12-22",
             note = "",
             kills = "0",
             lastKillBy = "",
