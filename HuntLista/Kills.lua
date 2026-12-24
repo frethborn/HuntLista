@@ -14,12 +14,12 @@ end
 
 local function KillKey(name)
     if not name then return nil end
-    name = strlower(strtrim(name))
+    name = HL:LowerName(strtrim(name))
     if HuntLista_Lookup[name] then return name end
     if HL.GetInfo then
         local info = HL:GetInfo(name)
         if info and info.name then
-            return strlower(strtrim(info.name))
+            return HL:LowerName(strtrim(info.name))
         end
     end
     return name
@@ -32,9 +32,36 @@ function HL:GetKillCount(name)
     return (entry and entry.count) or 0
 end
 
+local KILLS_VERSION = 2
+
+local function MergeKills(kills, from, to)
+    local legacy, current = kills[from], kills[to]
+    if current then
+        current.count = (current.count or 0) + (legacy.count or 0)
+        current.lastAt = math.max(current.lastAt or 0, legacy.lastAt or 0)
+    else
+        kills[to] = legacy
+    end
+    kills[from] = nil
+    return kills[to]
+end
+
+-- Runs once per saved database. Later short keys belong to real single-word nicks and
+-- must not move to someone else when such a nick leaves the hunt list.
 function HL:MigrateLocalKills()
     EnsureKillsDB()
+    if (tonumber(HuntListaDB.killsVersion) or 1) >= KILLS_VERSION or not next(HuntLista_Lookup) then return end
+    HuntListaDB.killsVersion = KILLS_VERSION
     local kills = HuntListaDB.kills
+
+    -- Older versions lowercased only ASCII letters in keys.
+    local renamed = {}
+    for key in pairs(kills) do
+        local lowered = HL:LowerName(key)
+        if lowered ~= key then renamed[key] = lowered end
+    end
+    for key, lowered in pairs(renamed) do MergeKills(kills, key, lowered) end
+
     local matches = {}
     for key, info in pairs(HuntLista_Lookup) do
         local firstWord = key:match("^(%S+)%s")
@@ -49,17 +76,7 @@ function HL:MigrateLocalKills()
     end
     for firstWord, key in pairs(matches) do
         if key then
-            local legacy = kills[firstWord]
-            local current = kills[key]
-            if current then
-                current.count = (current.count or 0) + (legacy.count or 0)
-                current.lastAt = math.max(current.lastAt or 0, legacy.lastAt or 0)
-            else
-                current = legacy
-                kills[key] = current
-            end
-            current.name = HuntLista_Lookup[key].name
-            kills[firstWord] = nil
+            MergeKills(kills, firstWord, key).name = HuntLista_Lookup[key].name
         end
     end
 end
@@ -106,7 +123,7 @@ function HL:RecordKill(name, source)
     if automatic then
         if HuntListaDB and HuntListaDB.enabled == false then return false end
         -- Forever uses surnames, including hyphens; never strip one as a realm suffix.
-        info = HuntLista_Lookup[strlower(strtrim(name))]
+        info = HuntLista_Lookup[HL:LowerName(strtrim(name))]
         if info and info.ambiguousName then return false end
     else
         info = HL.GetInfo and HL:GetInfo(name)
@@ -119,7 +136,7 @@ function HL:RecordKill(name, source)
     end
 
     local display = info.name or name
-    local key = strlower(strtrim(display))
+    local key = HL:LowerName(strtrim(display))
 
     -- Wysylka ma wlasna deduplikacje i moze ponowic probe po bledzie.
     if automatic and HL.BroadcastGuildKill then
@@ -142,7 +159,7 @@ function HL:RecordKill(name, source)
     e.lastAt = time and time() or 0
     e.name = display
 
-    ShowKillAlert(display, e.count, info.reason)
+    ShowKillAlert(display, e.count, info.alertReason)
 
     if HuntListaDB and HuntListaDB.debug then
         print("|cff888888[HL kills]|r source=" .. tostring(source))

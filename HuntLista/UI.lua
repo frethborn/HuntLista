@@ -190,11 +190,27 @@ local function GetRow(content, index)
 
     row.reasonText = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     row.reasonText:SetPoint("LEFT", icon, "RIGHT", 8, -10)
+    row.reasonText:SetPoint("RIGHT", row, "RIGHT", -8, -10)
+    row.reasonText:SetJustifyH("LEFT")
+    row.reasonText:SetWordWrap(false)
     row.reasonText:SetTextColor(0.75, 0.75, 0.75)
 
     row.byText = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.byText:SetPoint("RIGHT", -8, 0)
+    row.byText:SetPoint("RIGHT", -8, 6)
     row.byText:SetTextColor(0.5, 0.5, 0.5)
+
+    -- The row shows one line; the tooltip has the full reason. Clicks pass through,
+    -- so the window can still be dragged by the list.
+    row:EnableMouse(true)
+    if row.SetMouseClickEnabled then row:SetMouseClickEnabled(false) end
+    row:SetScript("OnEnter", function(self)
+        if not self.fullReason or self.fullReason == "" then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(self.nameText:GetText(), 1, 0.85, 0.4)
+        GameTooltip:AddLine(self.fullReason, 0.9, 0.9, 0.9, true)
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     rows[index] = row
     return row
@@ -243,7 +259,7 @@ function HL:RefreshList()
     else
         for index, info in ipairs(players) do
             local row = GetRow(content, index)
-            row.nameText:SetText(info.name or "?")
+            row.nameText:SetText(HL:EscapeText(info.name))
 
             local kills = tonumber(info.kills) or 0
             row.killText:SetText(kills > 0 and ("x" .. kills) or "")
@@ -253,6 +269,7 @@ function HL:RefreshList()
                 extra = extra .. (extra ~= "" and " - " or "") .. info.note
             end
             row.reasonText:SetText(extra ~= "" and extra or "-")
+            row.fullReason = extra
             row.byText:SetText(info.addedBy or "")
             row:Show()
 

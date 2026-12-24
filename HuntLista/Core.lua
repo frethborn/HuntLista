@@ -6,7 +6,7 @@ local addonName, ns = ...
 HuntLista = HuntLista or {}
 local HL = HuntLista
 
-HL.version = "1.3.12"
+HL.version = "1.3.13"
 HL.dataVersion = (HuntLista_Data and HuntLista_Data.version) or "brak"
 
 local defaults = {
@@ -76,21 +76,67 @@ local function InitDB()
     if not HuntListaDB.kills then HuntListaDB.kills = {} end
 end
 
+-- strlower changes only ASCII letters, while the bot compares names with Unicode rules.
+-- Latin and Cyrillic letters are mapped here so both sides treat the same nick as equal.
+local lowerLetters = {}
+do
+    local function utf8Char(code)
+        return string.char(192 + math.floor(code / 64), 128 + code % 64)
+    end
+    local function add(first, last, offset, step)
+        for code = first, last, step or 1 do lowerLetters[utf8Char(code)] = utf8Char(code + offset) end
+    end
+    add(0xC0, 0xD6, 32)
+    add(0xD8, 0xDE, 32)
+    add(0x100, 0x12E, 1, 2)
+    add(0x132, 0x136, 1, 2)
+    add(0x139, 0x147, 1, 2)
+    add(0x14A, 0x176, 1, 2)
+    add(0x178, 0x178, -121)
+    add(0x179, 0x17D, 1, 2)
+    add(0x400, 0x40F, 80)
+    add(0x410, 0x42F, 32)
+    add(0x460, 0x480, 1, 2)
+    add(0x48A, 0x4BE, 1, 2)
+end
+
+function HL:LowerName(name)
+    return (strlower(name):gsub("[\195-\210][\128-\191]", lowerLetters))
+end
+
+-- Text typed on Discord must be shown literally, never as WoW textures, links or colors.
+function HL:EscapeText(text)
+    return ((text or ""):gsub("|", "||"))
+end
+
+local ALERT_REASON_LIMIT = 80
+
+local function ShortenText(text, limit)
+    local count = 0
+    -- Count UTF-8 characters by skipping continuation bytes.
+    for position in text:gmatch("()[^\128-\191]") do
+        count = count + 1
+        if count > limit then return text:sub(1, position - 1) .. "..." end
+    end
+    return text
+end
+
 local function RebuildLookup()
     wipe(HuntLista_Lookup)
     if not HuntLista_Data or not HuntLista_Data.players then return end
     for name, info in pairs(HuntLista_Data.players) do
-        local key = strlower(strtrim(name))
+        local key = HL:LowerName(strtrim(name))
         HuntLista_Lookup[key] = {
             name = name,
             ambiguousName = HuntLista_Lookup[key] ~= nil,
-            reason = info.reason or "",
-            addedBy = info.addedBy or "",
-            addedAt = info.addedAt or "",
-            note = info.note or "",
+            reason = HL:EscapeText(info.reason),
+            alertReason = HL:EscapeText(ShortenText(info.reason or "", ALERT_REASON_LIMIT)),
+            addedBy = HL:EscapeText(info.addedBy),
+            addedAt = HL:EscapeText(info.addedAt),
+            note = HL:EscapeText(info.note),
             kills = tonumber(info.kills) or 0,
-            lastKillBy = info.lastKillBy or "",
-            lastKillAt = info.lastKillAt or "",
+            lastKillBy = HL:EscapeText(info.lastKillBy),
+            lastKillAt = HL:EscapeText(info.lastKillAt),
         }
     end
     HL.dataVersion = (HuntLista_Data and HuntLista_Data.version) or "brak"
@@ -126,7 +172,7 @@ end
 function HL:GetInfo(name)
     name = HL:NormalizeName(name)
     if not name then return nil end
-    local key = strlower(name)
+    local key = HL:LowerName(name)
     local info = HuntLista_Lookup[key]
     if info and not info.ambiguousName then return info end
 end
@@ -238,10 +284,10 @@ SlashCmdList["HUNTLISTA"] = function(input)
         if #rows == 0 then print("  (brak — na Discord: /hunt kill Nick)")
         else
             for i, r in ipairs(rows) do
-                print("  " .. i .. ". |cffff6666" .. r.name .. "|r x" .. r.kills .. (r.by and r.by ~= "" and (" (" .. r.by .. ")") or ""))
+                print("  " .. i .. ". |cffff6666" .. HL:EscapeText(r.name) .. "|r x" .. r.kills .. (r.by and r.by ~= "" and (" (" .. r.by .. ")") or ""))
             end
         end
-        if HL.PrintKills then print("|cffaaaaaa--- lokalnie (tylko Ta postac) ---|r"); HL:PrintKills() end
+        if HL.PrintKills then print("|cffaaaaaa--- lokalnie (wszystkie postacie na tym koncie) ---|r"); HL:PrintKills() end
     elseif msg == "reload" then
         print("Po aktualizacji Data.lua wpisz /reload, aby gra wczytala plik z dysku.")
     elseif msg == "killreset" or msg == "resetkills" then

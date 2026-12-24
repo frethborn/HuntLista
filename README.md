@@ -56,7 +56,7 @@ GuildKills.lua
 
 | Komenda | Opis |
 |--------|------|
-| `/hl` | Otwiera listę huntowanych graczy |
+| `/hl` | Otwiera listę huntowanych graczy; pełny powód jest w dymku po najechaniu na wiersz |
 | `/hl status` | Wersja addona, wersja danych, liczba graczy, status modułów |
 | `/reload` | Wczytuje zaktualizowany `Data.lua` przez przeładowanie interfejsu gry |
 | `/hl reload` | Przypomina o użyciu `/reload`; samo nie wczytuje pliku |
@@ -71,14 +71,14 @@ GuildKills.lua
 | `/hl close` | Zamyka okienko zabójcy |
 | `/hl guildkills on` | Włącza wysyłanie i odbieranie powiadomień o zabójstwach |
 | `/hl guildkills off` | Wyłącza powiadomienia o zabójstwach dla tej instalacji addona |
-| `/hl kills` | Wspólny ranking i osobny licznik lokalny |
+| `/hl kills` | Wspólny ranking i osobny licznik lokalny (wszystkie postacie na koncie) |
 | `/hl kill Nick` | Ręczna korekta lokalna; wspólny ranking zmienia `/hunt kill Nick` na Discordzie |
 | `/hl killreset Nick` | Zeruje lokalny licznik pełnego nicku |
 | `/hl killreset all confirm` | Jawnie zeruje wszystkie lokalne liczniki |
 
 Alias: `/huntlista` działa tak samo jak `/hl`.
 
-Od **1.3.10** alerty, ikony i ręczne naliczanie wymagają pełnego, jednoznacznego nicku. Addon łączy imię i nazwisko zwracane przez API Forever, zachowuje łączniki i pomija ukryte nazwy. Nie dopasowuje osoby po samym imieniu do podobnego wpisu na liście. Czaszka przy targetcie pozostaje widoczna tak długo, jak cel spełnia warunki, i znika przy zmianie na inną osobę. Ustawienia alertów sterują komunikatem i dźwiękiem, a `showIcon` osobno steruje ikonami.
+Od **1.3.10** alerty, ikony i ręczne naliczanie wymagają pełnego, jednoznacznego nicku. Addon łączy imię i nazwisko zwracane przez API Forever, zachowuje łączniki i pomija ukryte nazwy. Nie dopasowuje osoby po samym imieniu do podobnego wpisu na liście. Od **1.3.13** wielkość liter nie ma znaczenia także dla liter łacińskich ze znakami diakrytycznymi i cyrylicy, tak jak w bocie. Czaszka przy targetcie pozostaje widoczna tak długo, jak cel spełnia warunki, i znika przy zmianie na inną osobę. Ustawienia alertów sterują komunikatem i dźwiękiem, a `showIcon` osobno steruje ikonami.
 
 ### Powiadomienia o zabójstwach w gildii
 
@@ -86,7 +86,7 @@ Wersja **1.3.9** wykrywa zabójstwa przez natywne zdarzenie Forever `PARTY_KILL`
 
 Nadawca powinien mieć **1.3.9 lub nowszą**; odbiorcy mogą mieć **1.3.0 lub nowszą**. Wszyscy muszą być online w tej samej gildii. Powiadomienia są domyślnie włączone. Addon wysyła informację ukrytym kanałem addonowym `GUILD`. Pozostali zobaczą komunikat „Zabójstwo: kto → kogo” i usłyszą dźwięk zgodnie ze swoim ustawieniem `sound`. Zwykły czat gildyjny pozostaje bez nowych wpisów.
 
-Wiadomości nie zwiększają lokalnych liczników odbiorców i nie są przekazywane dalej. Powtórzenia tego samego zgłoszenia są tłumione przez 3 sekundy. Odbiorca może mieć starszą listę i nadal otrzyma powiadomienie.
+Wiadomości nie zwiększają lokalnych liczników odbiorców i nie są przekazywane dalej. Powtórzenia tego samego zgłoszenia są tłumione przez 3 sekundy. Od **1.3.13** własne zgłoszenie jest rozpoznawane po nadawcy, więc zabójstwo tej samej ofiary przez innego członka gildii nie jest ukrywane. Odbiorca może mieć starszą listę i nadal otrzyma powiadomienie.
 
 Jeśli klient ukrywa GUID lub nazwę (`secret values`), addon pomija zdarzenie. Gdy zniknie token jednostki, może użyć pełnego nicku zaobserwowanego dla dokładnie tego GUID-u na targetcie, mouseover lub nameplate w ostatnich 120 sekundach (pamięć maksymalnie 256 graczy). Nie zgaduje nazwiska po pierwszym słowie. Brak pełnego nicku oznacza brak naliczenia. Rozpoznany komunikat w pierwszej osobie, np. `You have slain Mega Enemy.`, pozostaje dodatkowym źródłem potwierdzenia; duplikaty obu źródeł są tłumione wspólnie.
 
@@ -184,11 +184,11 @@ Bot odczytuje `Data.lua` z GitHuba przed każdą dozwoloną komendą. Plik w rep
 
 Komendy zmieniające dane (`/hunt add`, `remove`, `kill`, `killreset`) dopasowują **pełny nick**, bez rozróżniania wielkości liter. Skrót nie usuwa wpisu ani nie zmienia jego licznika. `/hunt add Audit` tworzy osobnego gracza `Audit`, nawet gdy istnieje `Audit Alpha`; aktualizacja wymaga wpisania `Audit Alpha`.
 
-`/hunt add` dla gracza, który już jest na liście, nie zmienia autora, daty ani licznika. Bez nowego powodu bot tylko informuje, kto dodał wpis. Nowy powód może wpisać autor wpisu, Administrator lub moderator Hunt Listy; pozostali dostają odmowę, a plik się nie zmienia. Nick nie może zawierać znaku `|` (addon nie dopasuje takiej nazwy w grze), a wielokrotne spacje są zamieniane na jedną.
+`/hunt add` dla gracza, który już jest na liście, nie zmienia autora, daty ani licznika. Bez nowego powodu bot tylko informuje, kto dodał wpis. Nowy powód może wpisać autor wpisu, Administrator lub moderator Hunt Listy; pozostali dostają odmowę, a plik się nie zmienia. Autora rozpoznaje stałe ID z Discorda, zapisywane w komentarzu na końcu `Data.lua` (starsze updatery go pomijają). Wpisy bez zapisanego ID są porównywane po nazwie użytkownika, a ID jest dopisywane przy pierwszej zmianie powodu przez autora. Powód nie może zawierać znaku `|`, bo gra traktuje go jako początek kodu formatowania. Nick nie może zawierać znaku `|` (addon nie dopasuje takiej nazwy w grze), a wielokrotne spacje są zamieniane na jedną.
 
 `/hunt info` przyjmuje pełny nick albo samo imię, jeśli pasuje do dokładnie jednego wpisu. Przy kilku pasujących graczach bot wypisuje ich nicki i prosi o pełny nick.
 
-Odczyt danych nie wykonuje kodu Lua. Niepoprawny format, brak pliku lub błąd odczytu blokują zapis. Komendy zmieniające listę są wykonywane kolejno. Gdy plik zmieni się między odczytem a zapisem (konflikt SHA), bot do dwóch razy odczytuje go ponownie i nakłada zmianę na nowszą wersję; dopiero potem zgłasza błąd. Przy niepewnym wyniku połączenia najpierw sprawdź `/hunt list`.
+Odczyt danych nie wykonuje kodu Lua. Niepoprawny format, brak pliku lub błąd odczytu blokują zapis. Komendy zmieniające listę są wykonywane kolejno. Gdy plik zmieni się między odczytem a zapisem (konflikt SHA), bot do dwóch razy odczytuje go ponownie i nakłada zmianę na nowszą wersję; dopiero potem zgłasza błąd. Zapis bez jednoznacznej odpowiedzi GitHuba nie jest ponawiany, aby nie naliczyć zabójstwa dwa razy. Przy niepewnym wyniku połączenia najpierw sprawdź `/hunt list`.
 
 Testy regresji: w folderze `HuntListaBot` uruchom `npm ci --ignore-scripts` i `npm test`. CI sprawdza Node.js 22 i 26 na Windows. Testy obejmują zapis/odczyt tekstu Lua, role bota, stronicowanie w limitach Discorda, operacje na liście z atrapą GitHuba, pełne nazwy, ikony i przełączniki alertów, wykrywanie zabójcy, licznik, dźwięki oraz powiadomienia między symulowanymi klientami gildii z atrapami API WoW. Na Windows uruchamiają też Windows PowerShell 5.1: sprawdzają zgodność walidatora z parserem bota, podmianę plików, backup, błędy pobierania/zapisu, edycję ścieżki GUI oraz równoległe procesy updaterów. Testy Windows są pomijane na innych systemach. Nie wymagają tokenów ani połączenia z grą; pliki testowe powstają w izolowanych katalogach tymczasowych. Testy z atrapami nie zastępują próby w żywym kliencie Forever i na działającym bocie.
 

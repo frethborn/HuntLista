@@ -32,6 +32,7 @@ Nie wykonano próby w żywym kliencie Forever. Testy z atrapami potwierdzają lo
 2. Sprawdź `/hl status`: wersję, listę, `PARTY_KILL zarejestrowany` i gotowość komunikacji gildii. Zachowaj wartości liczników. Sprawdź `/hl kills` przed próbą.
 3. Przy rzeczywistym PvP z graczem o pełnym nicku z listy zadaj śmiertelny cios sam lub petem. Oczekiwane: lokalny licznik +1, jeden lokalny alert i jeden alert u drugiego członka gildii. Samo uczestnictwo w zabójstwie nie wystarcza.
 4. Ponownie sprawdź `/hl status`. Wzrost `zdarzenia` dowodzi otrzymania eventu; `naliczone z listy` oznacza naliczenie przez tę ścieżkę. `ukryte dane` albo `brak pelnego nicku` wyjaśniają pominięcie. `cudzy zabojca` oznacza zdarzenie grupowe nieprzypisane do Ciebie/peta.
-5. Dla próby negatywnej obserwuj śmierć tej osoby zadaną przez innego członka grupy. Twój lokalny licznik nie powinien wzrosnąć. Samo testowe okno lub dźwięk nie potwierdzają wykrywania zabójstw.
+5. Sprawdź, czy nie dostajesz alertu gildii o własnym zabójstwie, także przy opóźnieniu. Od 1.3.13 addon porównuje nadawcę z nickiem postaci (z nazwą serwera lub bez niej); dokładny format nadawcy w Forever nie był sprawdzony w grze.
+6. Dla próby negatywnej obserwuj śmierć tej osoby zadaną przez innego członka grupy. Twój lokalny licznik nie powinien wzrosnąć. Samo testowe okno lub dźwięk nie potwierdzają wykrywania zabójstw.
 
 Jeśli zdarzeń nie przybywa, do dalszej diagnozy potrzebne są wersja/build klienta (`/dump GetBuildInfo()`), kontekst PvP (otwarty świat/pole bitwy) i wynik `/hl status` przed oraz po próbie. Nie włączaj ograniczonego combat logu jako obejścia.

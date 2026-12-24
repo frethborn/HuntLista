@@ -276,7 +276,7 @@ function HL:ShowKillerPopup(name, source)
     f.editBox:ClearFocus()
     f.editBox:SetText(name)
 
-    local info = HuntLista_Lookup and HuntLista_Lookup[strlower(name)]
+    local info = HuntLista_Lookup and HuntLista_Lookup[HL.LowerName and HL:LowerName(name) or strlower(name)]
     if combatLog then
         f.onListText:SetText("|cffaaaaaaTekst moze zawierac nazwe umiejetnosci|r")
     elseif info then

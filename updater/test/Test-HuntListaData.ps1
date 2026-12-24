@@ -133,7 +133,7 @@ Add-Type -AssemblyName System.Drawing
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $RepositoryRoot 'auto-updater/HuntLista-AutoUpdater.ps1'), [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'GUI script syntax error'
-foreach ($functionName in @('Find-AddonDir', 'Save-Config', 'Set-AddonDirFromInput', 'Update-Controls', 'Update-Data', 'Complete-Update', 'Set-Running')) {
+foreach ($functionName in @('Find-AddonDir', 'Save-Config', 'Set-AddonDirFromInput', 'Update-Controls', 'Update-Data', 'Complete-Update', 'Set-TimerInterval', 'Set-Running')) {
     $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
     . ([scriptblock]::Create($definition.Extent.Text))
 }
@@ -270,6 +270,10 @@ try {
             Wait-Fixture { [System.IO.File]::Exists($started) }
             Check ($script:addonDir -ceq $guiDirectory -and $script:timer.Active) 'Start used the wrong directory'
             Check ($script:txtPath.ReadOnly -and -not $script:btnBrowse.Enabled -and -not $script:btnNow.Enabled) 'Update controls not locked while busy'
+            Check ($script:timer.Interval -eq 300000) 'Start used the wrong interval'
+            $script:numInterval.Value = 7
+            & (EventHandler 'Add_ValueChanged' 'numInterval')
+            Check ($script:timer.Interval -eq 420000) 'Changed interval ignored while running'
             $invocation = $script:updateInvocation
             & (EventHandler 'Add_Tick' 'timer')
             & (EventHandler 'Add_Click' 'btnNow')
@@ -277,6 +281,9 @@ try {
             Check (-not (Complete-Update) -and $script:completionTimer.Active) 'Completion blocked before download was ready'
             & (EventHandler 'Add_Click' 'btnToggle')
             Check (-not $script:timer.Active -and -not $script:running -and -not $invocation.IsCompleted) 'Stop waited for the download'
+            $script:numInterval.Value = 5
+            & (EventHandler 'Add_ValueChanged' 'numInterval')
+            Check (-not $script:timer.Active) 'Changing the interval restarted a stopped timer'
             Check ($script:txtPath.ReadOnly -and -not $script:btnToggle.Enabled) 'Busy controls unlocked too soon'
         } finally {
             [System.IO.File]::Delete($gate)

@@ -220,3 +220,46 @@ test('slash commands match case-insensitively but keep player names as typed', (
         assert(HuntLista:GetKillCount('Mega Enemy') == 0)
     `);
 });
+
+test('names match regardless of letter case with the same rules as the bot', () => {
+    // Every Latin and Cyrillic letter used by the bot's toLowerCase(), except the two-character result of İ.
+    const letters = [];
+    for (const [first, last] of [[0xc0, 0x17f], [0x400, 0x4bf]]) {
+        for (let code = first; code <= last; code++) if (code !== 0x130) letters.push(String.fromCharCode(code));
+    }
+    const text = letters.join('');
+    scenario(`
+        assert(HuntLista:LowerName(${luaString(text)}) == ${luaString(text.toLowerCase())})
+        HuntLista_Data.players = { ['łukasz kowal'] = {}, ['БАНАЛЬНЫЙ Мудрец'] = {}, ['Árpád Vezír'] = {} }
+        event('PLAYER_LOGIN')
+        for i, name in ipairs({ {'Łukasz', 'Kowal'}, {'Банальный', 'Мудрец'}, {'árpád', 'VEZÍR'} }) do
+            setUnit('target', name[1], name[2])
+            event('PLAYER_TARGET_CHANGED')
+            assert(#logs == i and targetIcons() == 1)
+        end
+        assert(not HuntLista:IsOnList('Lukasz Kowal'))
+    `);
+});
+
+test('Discord text is shown literally and long reasons are shortened in alerts only', () => {
+    scenario(`
+        local long = string.rep('ż', 100)
+        HuntLista_Data.players = {
+            ['Mega Enemy'] = { reason = '|TInterface\\\\Icons\\\\X:400|t', note = '|Hx|h', addedBy = 'a|b', lastKillBy = '|cffff', kills = '2' },
+            ['Mega Rival'] = { reason = long },
+        }
+        event('PLAYER_LOGIN')
+        setUnit('target', 'Mega', 'Enemy')
+        event('PLAYER_TARGET_CHANGED')
+        assert(logs[1]:find('||TInterface\\\\Icons\\\\X:400||t', 1, true), logs[1])
+        local info = HuntLista:GetInfo('Mega Enemy')
+        assert(info.note == '||Hx||h' and info.addedBy == 'a||b' and info.lastKillBy == '||cffff')
+        setUnit('target', 'Mega', 'Rival')
+        event('PLAYER_TARGET_CHANGED')
+        assert(logs[2]:sub(-#(string.rep('ż', 80) .. '...') - 3) == ' - ' .. string.rep('ż', 80) .. '...')
+        assert(HuntLista:GetInfo('Mega Rival').reason == long)
+        now = now + 10
+        assert(HuntLista:RecordKill('Mega Enemy', 'manual'))
+        assert(logs[3]:find('||TInterface', 1, true))
+    `);
+});

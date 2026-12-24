@@ -23,6 +23,9 @@ function widget(parent)
     function w:Hide() self.shown = false end
     function w:IsShown() return self.shown end
     function w:SetText(text) self.text = text end
+    function w:GetText() return self.text end
+    function w:SetWordWrap(wrap) self.wrap = wrap end
+    function w:AddLine(text) self.lines = self.lines or {}; self.lines[#self.lines+1] = text end
     function w:SetPoint(...) self.points[#self.points+1] = { ... } end
     function w:ClearAllPoints() self.points = {} end
     function w:GetPoint(i) return table.unpack(self.points[i or 1]) end
@@ -99,5 +102,22 @@ test('minimap button position is saved on drag and restored after reload', () =>
         HuntListaDB.minimapPos = { point = 'CENTER' }
         event('PLAYER_LOGIN')
         assert(HuntListaMinimapButton.points[1][2] == Minimap, 'invalid saved position must fall back')
+    `);
+});
+
+test('a long reason stays inside its row and is readable in full in the tooltip', () => {
+    scenario(`
+        local long = string.rep('powod ', 60)
+        HuntLista_Data.players = { ['Alpha One'] = { reason = long, note = 'a|b', kills = '1' }, ['Beta Two'] = {} }
+        ns.RebuildLookup()
+        HuntLista:ToggleList()
+        local rows = visibleRows()
+        local reason = rows[1].reasonText
+        assert(reason.wrap == false and #reason.points == 2)
+        assert(reason.points[2][1] == 'RIGHT' and reason.points[2][2] == rows[1])
+        rows[1].scripts.OnEnter(rows[1])
+        assert(GameTooltip.lines[1] == 'Alpha One' and GameTooltip.lines[2] == long .. ' - a||b')
+        rows[2].scripts.OnEnter(rows[2])
+        assert(#GameTooltip.lines == 2, 'no tooltip without a reason')
     `);
 });

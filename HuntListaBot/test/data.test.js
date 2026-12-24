@@ -2,7 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseDataLua, generateLua, validateNick, createDataStore } = require('../data');
+const { Octokit } = require('octokit');
+const { parseDataLua, generateLua, validateNick, validateReason, createDataStore } = require('../data');
 const { runLua, lua, to_luastring, to_jsstring } = require('./lua');
 const original = fs.readFileSync(path.join(__dirname, '../../HuntLista/Data.lua'), 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -198,4 +199,86 @@ test('no-op removal does not publish or bump the version', async () => {
     assert.equal(result.changed, false);
     assert.equal(result.data.version, parseDataLua(original).version);
     assert.equal(fake.writes.length, 0);
+});
+
+// The real client with its default plugins; only the network is replaced.
+function realOctokit(onPut) {
+    const remote = { content: generateLua({ version: 'v', lastUpdate: '', updatedBy: '',
+        players: { 'Mega Enemy': { kills: '3' } } }), sha: 1, puts: [] };
+    const json = (status, body) => new Response(JSON.stringify(body),
+        { status, headers: { 'content-type': 'application/json' } });
+    const fetch = async (url, options) => {
+        if (options.method !== 'PUT') {
+            return json(200, { type: 'file', encoding: 'base64', sha: String(remote.sha),
+                content: Buffer.from(remote.content).toString('base64') });
+        }
+        const request = JSON.parse(options.body);
+        const status = onPut(remote, request, () => {
+            if (request.sha !== String(remote.sha)) return 409;
+            remote.content = Buffer.from(request.content, 'base64').toString('utf8');
+            remote.sha++;
+            return 200;
+        });
+        remote.puts.push(status);
+        return json(status, {});
+    };
+    const log = { debug() {}, info() {}, warn() {}, error() {} };
+    remote.store = createDataStore(new Octokit({ auth: 'test', request: { fetch }, log }),
+        { owner: 'test', repo: 'test', path: 'Data.lua' });
+    remote.addKill = () => remote.store.update(data => {
+        const entry = data.players['Mega Enemy'];
+        entry.kills = String(Number(entry.kills) + 1);
+    });
+    remote.kills = () => parseDataLua(remote.content).players['Mega Enemy'].kills;
+    return remote;
+}
+
+test('a write saved by GitHub whose response is lost is reported as uncertain and never applied twice', async () => {
+    const remote = realOctokit((_, request, save) => { save(); return 502; });
+    await assert.rejects(remote.addKill(), { status: 502 });
+    assert.equal(remote.kills(), '4');
+    assert.deepEqual(remote.puts, [502]);
+});
+
+test('a real client conflict re-reads the file at once instead of repeating the stale write', async () => {
+    let first = true;
+    const remote = realOctokit((state, request, save) => {
+        if (first) { first = false; state.sha++; }
+        return save();
+    });
+    await remote.addKill();
+    assert.equal(remote.kills(), '4');
+    assert.deepEqual(remote.puts, [409, 200]);
+});
+
+test('author IDs round-trip in a comment, so installed updaters and the addon see unchanged fields', () => {
+    const names = ['Łukasz ]] "Kowal"', '__proto__', 'Without Id'];
+    const data = { version: 'v', lastUpdate: '', updatedBy: '', players: Object.create(null) };
+    for (const name of names) data.players[name] = { ...player };
+    data.players[names[0]].addedById = '123456789012345678';
+    data.players[names[1]].addedById = '2';
+    const lua = generateLua(data);
+    assert.equal(generateLua(parseDataLua(lua)), lua);
+    const parsed = parseDataLua(lua);
+    assert.deepEqual(names.map(name => parsed.players[name].addedById), ['123456789012345678', '2', undefined]);
+    runLua(lua + '\nfor _, p in pairs(HuntLista_Data.players) do assert(p.addedById == nil) end');
+    // Removing an entry by hand leaves a stale ID, which is dropped.
+    assert.doesNotMatch(generateLua(parseDataLua(lua.replace(/ {8}\["__proto__"\] = \{[^}]*\},\n/, ''))), /__proto__/);
+});
+
+test('invalid author ID comments and ID fields outside the comment are rejected', () => {
+    const base = generateLua({ version: 'v', lastUpdate: '', updatedBy: '', players: { Test: { ...player } } });
+    const ids = text => base + '-- HuntLista-AuthorIds: ' + text + '\n';
+    assert.equal(parseDataLua(ids('[["Test","1"]]')).players.Test.addedById, '1');
+    for (const content of [ids('{'), ids('{}'), ids('["Test"]'), ids('[["Test",1]]'), ids('[["Test","x"]]'),
+        ids('[]') + '-- HuntLista-AuthorIds: []\n', base.replace('note = "",', 'note = "", addedById = "1",')]) {
+        assert.throws(() => parseDataLua(content));
+    }
+});
+
+test('reasons with WoW escape sequences are rejected, other text is kept', () => {
+    assert.equal(validateReason('Zażółć "x" \\ 🏹'), 'Zażółć "x" \\ 🏹');
+    for (const reason of ['|TInterface\\Icons\\X:400|t', 'a|b', 'x'.repeat(1025)]) {
+        assert.throws(() => validateReason(reason));
+    }
 });

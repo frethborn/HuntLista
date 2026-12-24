@@ -155,14 +155,18 @@ function Complete-Update {
     return $true
 }
 
+function Set-TimerInterval {
+    $mins = [Math]::Max(1, [int]$script:numInterval.Value)
+    $script:timer.Interval = $mins * 60 * 1000
+    return $mins
+}
+
 function Set-Running {
     param([bool]$on)
     $script:running = $on
     Update-Controls
     if ($on) {
-        $mins = [int]$script:numInterval.Value
-        if ($mins -lt 1) { $mins = 1 }
-        $script:timer.Interval = $mins * 60 * 1000
+        $mins = Set-TimerInterval
         $script:timer.Start()
         $script:btnToggle.Text = "Stop auto"
         $script:btnToggle.BackColor = [System.Drawing.Color]::LightCoral
@@ -244,6 +248,12 @@ $numInterval.Maximum = 120
 $numInterval.Value = 5
 $numInterval.BackColor = [System.Drawing.Color]::FromArgb(45, 45, 45)
 $numInterval.ForeColor = [System.Drawing.Color]::White
+$numInterval.Add_ValueChanged({
+    if ($script:running) {
+        $mins = Set-TimerInterval
+        Write-Log "Nowy interwal: co $mins min." "Cyan"
+    }
+})
 $form.Controls.Add($numInterval)
 $script:numInterval = $numInterval
 
