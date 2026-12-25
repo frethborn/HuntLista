@@ -4,8 +4,8 @@
 -- ============================================================
 
 HuntLista_Data = {
-    version = "2026-12-22.1",
-    lastUpdate = "2026-12-22 00:06",
+    version = "2026-12-25.1",
+    lastUpdate = "2026-12-25 23:14",
     updatedBy = "DiscordBot",
 
     players = {
@@ -540,6 +540,15 @@ HuntLista_Data = {
             lastKillBy = "",
             lastKillAt = "",
         },
+        ["Mroczny Koordynator"] = {
+            reason = "podpierdolil escorte",
+            addedBy = "jacait",
+            addedAt = "2026-12-25",
+            note = "",
+            kills = "0",
+            lastKillBy = "",
+            lastKillAt = "",
+        },
         ["Nabozar Obolashvlli"] = {
             reason = "kurwa jebana rogal co mnie bije jak bije sie z mobem na alt tabie oby zdechł",
             addedBy = "jacait",
@@ -931,3 +940,4 @@ HuntLista_Data = {
 }
 
 HuntLista_Lookup = {}
+-- HuntLista-AuthorIds: [["Mroczny Koordynator","544897910437969921"]]
