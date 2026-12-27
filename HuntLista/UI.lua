@@ -63,11 +63,102 @@ local function CyclePreset(dir)
     if HL.PlayHuntSound then HL:PlayHuntSound() end
 end
 
+-- Parse Data.lua lastUpdate ("2026-12-25 23:14") or version ("2026-12-25.1").
+local function ParseDataTime()
+    local candidates = {}
+    if HuntLista_Data then
+        if type(HuntLista_Data.lastUpdate) == "string" then
+            candidates[#candidates + 1] = HuntLista_Data.lastUpdate
+        end
+        if type(HuntLista_Data.version) == "string" then
+            candidates[#candidates + 1] = HuntLista_Data.version
+        end
+    end
+    if type(HL.dataVersion) == "string" then
+        candidates[#candidates + 1] = HL.dataVersion
+    end
+    for _, s in ipairs(candidates) do
+        local y, m, d, hh, mm = s:match("^(%d+)%-(%d+)%-(%d+)%s+(%d+):(%d+)")
+        if not y then
+            y, m, d = s:match("^(%d+)%-(%d+)%-(%d+)")
+            hh, mm = "0", "0"
+        end
+        if y then
+            y, m, d = tonumber(y), tonumber(m), tonumber(d)
+            hh, mm = tonumber(hh) or 0, tonumber(mm) or 0
+            if y and m and d and time then
+                local ok, ts = pcall(time, { year = y, month = m, day = d, hour = hh, min = mm, sec = 0 })
+                if ok and ts then
+                    return ts, string.format("%02d.%02d %02d:%02d", d, m, hh, mm)
+                end
+            end
+            return nil, string.format("%02d.%02d", d or 0, m or 0)
+        end
+    end
+    return nil, nil
+end
+
+local function FormatAge(ts)
+    if not ts or not time then return nil, "ffaaaaaa" end
+    local age = time() - ts
+    if age < 0 then age = 0 end
+    local hours = math.floor(age / 3600)
+    local days = math.floor(hours / 24)
+    local text, color
+    if hours < 1 then
+        text, color = "przed chwila", "ff88ff88"
+    elseif hours < 6 then
+        text, color = hours .. "h temu", "ff88ff88"
+    elseif hours < 24 then
+        text, color = hours .. "h temu", "ffcccccc"
+    elseif days < 3 then
+        text, color = days .. "d temu", "ffffff66"
+    else
+        text, color = days .. "d temu - stare dane", "ffff6666"
+    end
+    return text, color
+end
+
+local function BuildStatusLine(totalCount, shownCount)
+    local ver = HL.dataVersion or "?"
+    local ts, stamp = ParseDataTime()
+    local ageText, ageColor = FormatAge(ts)
+    local parts = { "dane: " .. ver }
+    if stamp then parts[#parts + 1] = stamp end
+    if ageText then parts[#parts + 1] = "|c" .. ageColor .. ageText .. "|r" end
+    if shownCount and shownCount ~= totalCount then
+        parts[#parts + 1] = "pokazano " .. shownCount .. "/" .. totalCount
+    else
+        parts[#parts + 1] = "graczy: " .. tostring(totalCount)
+    end
+    if HL.GetSharedTotalKills then
+        parts[#parts + 1] = "kille: " .. HL:GetSharedTotalKills()
+    end
+    return table.concat(parts, "  |  ")
+end
+
+local function GetFilterText(f)
+    if not f or not f.searchBox then return "" end
+    local t = f.searchBox:GetText() or ""
+    t = strtrim(t)
+    return t
+end
+
+local function MatchesFilter(info, query)
+    if not query or query == "" then return true end
+    local q = strlower(query)
+    local function has(s)
+        if not s or s == "" then return false end
+        return strlower(tostring(s)):find(q, 1, true) ~= nil
+    end
+    return has(info.name) or has(info.reason) or has(info.note) or has(info.addedBy)
+end
+
 local function CreateListFrame()
     if listFrame then return listFrame end
 
     local f = CreateFrame("Frame", "HuntListaFrame", UIParent, "BackdropTemplate")
-    f:SetSize(460, 520)
+    f:SetSize(460, 540)
     f:SetPoint("CENTER")
     f:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -89,6 +180,8 @@ local function CreateListFrame()
 
     local ver = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     ver:SetPoint("TOP", title, "BOTTOM", 0, -4)
+    ver:SetWidth(420)
+    ver:SetWordWrap(true)
     ver:SetTextColor(0.7, 0.7, 0.7)
     f.versionText = ver
 
@@ -96,8 +189,65 @@ local function CreateListFrame()
     close:SetPoint("TOPRIGHT", -4, -4)
     close:SetScript("OnClick", function() f:Hide() end)
 
+    -- Search / filter
+    local search = CreateFrame("EditBox", "HuntListaSearchBox", f)
+    search:SetAutoFocus(false)
+    search:SetHeight(22)
+    search:SetPoint("TOPLEFT", 20, -58)
+    search:SetPoint("TOPRIGHT", -52, -58)
+    search:SetFontObject(GameFontHighlightSmall)
+    search:SetTextInsets(8, 24, 0, 0)
+    search:SetMaxLetters(40)
+    search:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+        if self:GetText() ~= "" then
+            self:SetText("")
+            HL:RefreshList()
+        end
+    end)
+    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    search:SetScript("OnTextChanged", function(self, userInput)
+        if userInput == false then return end
+        HL:RefreshList()
+    end)
+    search:SetScript("OnEditFocusGained", function(self)
+        if self.placeholder and self:GetText() == "" then
+            self.placeholder:Hide()
+        end
+    end)
+    search:SetScript("OnEditFocusLost", function(self)
+        if self.placeholder and self:GetText() == "" then
+            self.placeholder:Show()
+        end
+    end)
+
+    local searchBg = search:CreateTexture(nil, "BACKGROUND")
+    searchBg:SetAllPoints()
+    searchBg:SetColorTexture(0.1, 0.1, 0.1, 0.95)
+
+    local searchBorder = search:CreateTexture(nil, "BORDER")
+    searchBorder:SetPoint("TOPLEFT", -1, 1)
+    searchBorder:SetPoint("BOTTOMRIGHT", 1, -1)
+    searchBorder:SetColorTexture(0.35, 0.35, 0.35, 0.8)
+
+    local placeholder = search:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    placeholder:SetPoint("LEFT", 8, 0)
+    placeholder:SetText("Filtr: nick / powod / kto dodal...")
+    search.placeholder = placeholder
+
+    local clearBtn = MakeBtn(f, 22, 22, "X")
+    clearBtn:SetPoint("LEFT", search, "RIGHT", 4, 0)
+    clearBtn:SetScript("OnClick", function()
+        search:SetText("")
+        search:ClearFocus()
+        if search.placeholder then search.placeholder:Show() end
+        HL:RefreshList()
+    end)
+    f.searchBox = search
+    f.clearFilter = clearBtn
+
     local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", 16, -55)
+    scroll:SetPoint("TOPLEFT", 16, -88)
     scroll:SetPoint("BOTTOMRIGHT", -36, 78)
 
     local content = CreateFrame("Frame", nil, scroll)
@@ -146,7 +296,7 @@ local function CreateListFrame()
     nextBtn:SetPoint("LEFT", presetLabel, "RIGHT", 6, 0)
     nextBtn:SetScript("OnClick", function() CyclePreset(1) end)
 
-    local testBtn = MakeBtn(bar, 70, 24, "Test")
+    local testBtn = MakeBtn(bar, 56, 24, "Test")
     testBtn:SetPoint("LEFT", nextBtn, "RIGHT", 10, 0)
     testBtn:SetScript("OnClick", function()
         if not HuntListaDB then HuntListaDB = {} end
@@ -227,9 +377,14 @@ function HL:RefreshList()
         content.emptyLabel:Hide()
     end
 
+    local filter = GetFilterText(f)
     local players = {}
-    for key, info in pairs(HuntLista_Lookup) do
-        table.insert(players, info)
+    local total = 0
+    for _, info in pairs(HuntLista_Lookup) do
+        total = total + 1
+        if MatchesFilter(info, filter) then
+            players[#players + 1] = info
+        end
     end
     table.sort(players, function(a, b)
         local ka = tonumber(a.kills) or 0
@@ -238,14 +393,10 @@ function HL:RefreshList()
         return (a.name or "") < (b.name or "")
     end)
 
-    f.versionText:SetText(
-        "dane: " .. (HL.dataVersion or "?")
-        .. "  |  graczy: " .. tostring(#players)
-        .. (HL.GetSharedTotalKills and ("  |  kille: " .. HL:GetSharedTotalKills()) or "")
-    )
+    f.versionText:SetText(BuildStatusLine(total, #players))
 
     local y = -4
-    if #players == 0 then
+    if total == 0 then
         if not content.emptyLabel then
             content.emptyLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         end
@@ -254,6 +405,17 @@ function HL:RefreshList()
         empty:SetPoint("TOP", 0, y)
         empty:SetTextColor(0.7, 0.7, 0.7)
         empty:SetText("Lista pusta - dodaj na Discord: /hunt add")
+        empty:Show()
+        content:SetHeight(40)
+    elseif #players == 0 then
+        if not content.emptyLabel then
+            content.emptyLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        end
+        local empty = content.emptyLabel
+        empty:ClearAllPoints()
+        empty:SetPoint("TOP", 0, y)
+        empty:SetTextColor(0.7, 0.7, 0.7)
+        empty:SetText("Brak wynikow dla: \"" .. filter .. "\"")
         empty:Show()
         content:SetHeight(40)
     else
@@ -338,6 +500,7 @@ local function CreateMinimapButton()
         GameTooltip:AddLine("Hunt Lista")
         GameTooltip:AddLine("Kliknij, aby otworzyc liste", 0.8, 0.8, 0.8)
         GameTooltip:AddLine("Graczy: " .. HL:GetPlayerCount(), 0.7, 0.7, 0.7)
+        GameTooltip:AddLine("Dane: " .. (HL.dataVersion or "?"), 0.5, 0.8, 0.5)
         if HL.GetSharedTotalKills then
             GameTooltip:AddLine("Kille gildii: " .. HL:GetSharedTotalKills(), 0.5, 1, 0.5)
         end
