@@ -13,9 +13,15 @@ strlower = string.lower
 strtrim = function(s) return (s:gsub('^%s+', ''):gsub('%s+$', '')) end
 wipe = function(t) for k in pairs(t) do t[k] = nil end end
 GetTime = function() return 100 end
+time = function(t)
+    if not t then return 1735171200 end
+    local y, m, d = t.year or 1970, t.month or 1, t.day or 1
+    local hh, mm = t.hour or 0, t.min or 0
+    return ((y - 1970) * 365 + m * 30 + d) * 86400 + hh * 3600 + mm * 60
+end
 print = function(msg) logs[#logs+1] = msg end
 function widget(parent)
-    local w = { parent = parent, scripts = {}, events = {}, shown = true, points = {} }
+    local w = { parent = parent, scripts = {}, events = {}, shown = true, points = {}, text = '' }
     function w:RegisterEvent(e) self.events[e] = true end
     function w:SetScript(e, fn) self.scripts[e] = fn end
     function w:SetParent(p) self.parent = p end
@@ -23,7 +29,8 @@ function widget(parent)
     function w:Hide() self.shown = false end
     function w:IsShown() return self.shown end
     function w:SetText(text) self.text = text end
-    function w:GetText() return self.text end
+    function w:GetText() return self.text or '' end
+    function w:ClearFocus() self.focused = false end
     function w:SetWordWrap(wrap) self.wrap = wrap end
     function w:AddLine(text) self.lines = self.lines or {}; self.lines[#self.lines+1] = text end
     function w:SetPoint(...) self.points[#self.points+1] = { ... } end
@@ -42,7 +49,7 @@ end
 UIParent, Minimap, GameTooltip = widget(), widget(), widget()
 HuntListaDB = nil
 HuntLista_Lookup = {}
-HuntLista_Data = { version = 'test', players = {
+HuntLista_Data = { version = '2026-12-25.1', lastUpdate = '2026-12-25 12:00', players = {
     ['Alpha One'] = { reason = 'first', addedBy = 'tester', kills = '3' },
     ['Beta Two'] = { reason = 'second' },
     ['Gamma Three'] = { note = 'third' },
@@ -119,5 +126,47 @@ test('a long reason stays inside its row and is readable in full in the tooltip'
         assert(GameTooltip.lines[1] == 'Alpha One' and GameTooltip.lines[2] == long .. ' - a||b')
         rows[2].scripts.OnEnter(rows[2])
         assert(#GameTooltip.lines == 2, 'no tooltip without a reason')
+    `);
+});
+
+test('filter narrows the list by name reason note or author', () => {
+    scenario(`
+        HuntLista:ToggleList()
+        assert(#visibleRows() == 3)
+        local box = HuntListaSearchBox
+        assert(box)
+        box:SetText('beta')
+        HuntLista:RefreshList()
+        local rows = visibleRows()
+        assert(#rows == 1 and rows[1].nameText.text == 'Beta Two')
+
+        box:SetText('tester')
+        HuntLista:RefreshList()
+        rows = visibleRows()
+        assert(#rows == 1 and rows[1].nameText.text == 'Alpha One')
+
+        box:SetText('third')
+        HuntLista:RefreshList()
+        rows = visibleRows()
+        assert(#rows == 1 and rows[1].nameText.text == 'Gamma Three')
+
+        box:SetText('zzz-none')
+        HuntLista:RefreshList()
+        assert(#visibleRows() == 0)
+        assert(HuntListaFrame.versionText.text:find('pokazano 0/3', 1, true))
+
+        box:SetText('')
+        HuntLista:RefreshList()
+        assert(#visibleRows() == 3)
+    `);
+});
+
+test('status line shows data version and player count', () => {
+    scenario(`
+        HuntLista:ToggleList()
+        local status = HuntListaFrame.versionText.text
+        assert(status:find('2026%-12%-25%.1', 1))
+        assert(status:find('dane:', 1, true))
+        assert(status:find('graczy: 3', 1, true) or status:find('pokazano', 1, true))
     `);
 });
