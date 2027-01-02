@@ -161,6 +161,40 @@ test('filter narrows the list by name reason note or author', () => {
     `);
 });
 
+test('filter matches Latin diacritics and Cyrillic regardless of letter case', () => {
+    scenario(`
+        HuntLista_Data.players = {
+            ['Árpád Vezír'] = { reason = 'powód', addedBy = 'Łowca' },
+            ['Банальный Мудрец'] = { reason = 'note' },
+            ['Beta Two'] = { reason = 'second' },
+        }
+        ns.RebuildLookup()
+        HuntLista:ToggleList()
+        local box = HuntListaSearchBox
+        assert(#visibleRows() == 3)
+
+        box:SetText('árpád')
+        HuntLista:RefreshList()
+        local rows = visibleRows()
+        assert(#rows == 1 and rows[1].nameText.text == 'Árpád Vezír')
+
+        box:SetText('ŁOWCA')
+        HuntLista:RefreshList()
+        rows = visibleRows()
+        assert(#rows == 1 and rows[1].nameText.text == 'Árpád Vezír')
+
+        box:SetText('банальный')
+        HuntLista:RefreshList()
+        rows = visibleRows()
+        assert(#rows == 1 and rows[1].nameText.text == 'Банальный Мудрец')
+
+        box:SetText('powód')
+        HuntLista:RefreshList()
+        rows = visibleRows()
+        assert(#rows == 1 and rows[1].nameText.text == 'Árpád Vezír')
+    `);
+});
+
 test('status line shows data version and player count', () => {
     scenario(`
         HuntLista:ToggleList()

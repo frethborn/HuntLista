@@ -146,10 +146,11 @@ end
 
 local function MatchesFilter(info, query)
     if not query or query == "" then return true end
-    local q = strlower(query)
+    -- Same Unicode case rules as list matching and the Discord bot.
+    local q = HL:LowerName(query)
     local function has(s)
         if not s or s == "" then return false end
-        return strlower(tostring(s)):find(q, 1, true) ~= nil
+        return HL:LowerName(tostring(s)):find(q, 1, true) ~= nil
     end
     return has(info.name) or has(info.reason) or has(info.note) or has(info.addedBy)
 end

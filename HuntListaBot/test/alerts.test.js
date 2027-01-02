@@ -192,6 +192,43 @@ test('manual kills require full names and reset typos cannot clear local history
     `);
 });
 
+test('/hl check reports whether target and mouseover are on the hunt list', () => {
+    scenario(`
+        command('check')
+        assert(#logs == 1 and logs[1]:find('brak targetu i mouseover', 1, true), logs[1])
+
+        logs = {}
+        setUnit('target', 'Mega', 'Enemy')
+        HuntLista_Data.players['Mega Enemy'] = { reason = 'kampienie' }
+        event('PLAYER_LOGIN')
+        command('CHECK')
+        assert(#logs == 1 and logs[1]:find('[target]', 1, true) and logs[1]:find('Mega Enemy', 1, true), logs[1])
+        assert(logs[1]:find('NA LISCIE', 1, true) and logs[1]:find('kampienie', 1, true), logs[1])
+
+        logs = {}
+        setUnit('mouseover', 'Random', 'Guy')
+        command('check')
+        local sawTarget, sawMouse = false, false
+        for _, message in ipairs(logs) do
+            if message:find('[target]', 1, true) and message:find('NA LISCIE', 1, true) then sawTarget = true end
+            if message:find('[mouseover]', 1, true) and message:find('Random Guy', 1, true)
+                and message:find('nie na liscie', 1, true) then sawMouse = true end
+        end
+        assert(sawTarget and sawMouse)
+
+        logs = {}
+        units.mouseover = nil
+        setUnit('target', 'Case', 'Conflict')
+        command('check')
+        assert(#logs == 1 and logs[1]:find('niejednoznaczny', 1, true), logs[1])
+
+        logs = {}
+        units.target.first = 'HIDDEN'
+        command('check')
+        assert(#logs == 1 and logs[1]:find('brak jawnego pelnego nicku', 1, true), logs[1])
+    `);
+});
+
 test('/hl reload clearly instructs a game UI reload instead of claiming disk data was reloaded', () => {
     scenario(`
         command('reload')

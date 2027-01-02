@@ -6,7 +6,7 @@ local addonName, ns = ...
 HuntLista = HuntLista or {}
 local HL = HuntLista
 
-HL.version = "1.3.14"
+HL.version = "1.3.15"
 HL.dataVersion = (HuntLista_Data and HuntLista_Data.version) or "brak"
 
 local defaults = {
@@ -325,12 +325,34 @@ SlashCmdList["HUNTLISTA"] = function(input)
         elseif HL:GetUnitFullName("target") then HL:ShowKillerPopup(HL:GetUnitFullName("target"))
         else HL:ShowKillerPopup("Test Nick") end
     elseif msg == "check" then
+        local found = false
         for _, unit in ipairs({"target", "mouseover"}) do
             if UnitExists(unit) then
+                found = true
                 SafeCacheUnit(unit)
                 local full = HL:GetUnitFullName(unit)
-                print("  [" .. unit .. "] " .. (full or "brak jawnego pelnego nicku"))
+                if not full then
+                    print("  [" .. unit .. "] brak jawnego pelnego nicku")
+                else
+                    local shown = HL:EscapeText(full)
+                    local info = HL:GetInfo(full)
+                    if info then
+                        local reason = (info.alertReason and info.alertReason ~= "") and (" - " .. info.alertReason) or ""
+                        print("  [" .. unit .. "] " .. shown .. " — NA LISCIE" .. reason)
+                    else
+                        local key = HL:LowerName(full)
+                        local listed = HuntLista_Lookup and HuntLista_Lookup[key]
+                        if listed and listed.ambiguousName then
+                            print("  [" .. unit .. "] " .. shown .. " — nick niejednoznaczny, pomijany")
+                        else
+                            print("  [" .. unit .. "] " .. shown .. " — nie na liscie")
+                        end
+                    end
+                end
             end
+        end
+        if not found then
+            print("  brak targetu i mouseover")
         end
     elseif msg == "debug" then
         HuntListaDB.debug = not HuntListaDB.debug
