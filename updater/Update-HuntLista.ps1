@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 
 $RepoOwner = "frethborn"
 $RepoName  = "HuntLista"
-$RawUrl    = "https://raw.githubusercontent.com/frethborn/HuntLista/data/HuntLista/Data.lua"
+$RawUrl    = "https://raw.githubusercontent.com/frethborn/HuntLista/main/HuntLista/Data.lua"
 $ConfigFile = Join-Path $PSScriptRoot "updater-config.txt"
 
 function Pause-Exit($code = 0) {

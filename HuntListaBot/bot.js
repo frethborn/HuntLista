@@ -26,7 +26,6 @@ const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 const GITHUB_OWNER = process.env.GITHUB_OWNER || 'frethborn';
 const GITHUB_REPO = process.env.GITHUB_REPO || 'HuntLista';
 const GITHUB_PATH = process.env.GITHUB_PATH || 'HuntLista/Data.lua';
-const GITHUB_BRANCH = process.env.GITHUB_BRANCH?.trim() || 'data';
 
 if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID || !GITHUB_TOKEN) {
     console.error('Ustaw DISCORD_TOKEN, CLIENT_ID, GUILD_ID i GITHUB_TOKEN w .env.');
@@ -50,7 +49,7 @@ function mayModerate(interaction) {
 }
 
 const store = createDataStore(new Octokit({ auth: GITHUB_TOKEN }), {
-    owner: GITHUB_OWNER, repo: GITHUB_REPO, path: GITHUB_PATH, branch: GITHUB_BRANCH,
+    owner: GITHUB_OWNER, repo: GITHUB_REPO, path: GITHUB_PATH,
 });
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
