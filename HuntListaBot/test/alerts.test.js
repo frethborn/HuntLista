@@ -117,6 +117,20 @@ test('one target icon persists with the same target and clears for an unlisted o
     `);
 });
 
+test('refreshing the alert display applies a setting change to the current target', () => {
+    scenario(`
+        setUnit('target', 'Mega', 'Enemy'); event('PLAYER_TARGET_CHANGED')
+        assert(targetIcons() == 1 and #logs == 1)
+        HuntListaDB.enabled = false
+        HuntLista:RefreshAlertDisplay()
+        assert(targetIcons() == 0)
+        HuntListaDB.enabled = true
+        HuntListaDB.showIcon = false
+        HuntLista:RefreshAlertDisplay()
+        assert(targetIcons() == 0)
+    `);
+});
+
 test('alert toggles are independent of icons, and disabled addon and icon settings are respected', () => {
     scenario(`
         HuntListaDB.alertOnTarget = false

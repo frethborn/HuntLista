@@ -6,7 +6,7 @@ local addonName, ns = ...
 HuntLista = HuntLista or {}
 local HL = HuntLista
 
-HL.version = "1.3.15"
+HL.version = "1.3.16"
 HL.dataVersion = (HuntLista_Data and HuntLista_Data.version) or "brak"
 
 local defaults = {
@@ -196,6 +196,63 @@ function HL:GetSharedTotalKills()
     return n
 end
 
+-- Parse Data.lua lastUpdate ("2026-12-25 23:14") or version ("2026-12-25.1").
+-- The bot writes lastUpdate in UTC; WoW time() treats the table as local time.
+function HL:GetDataTime()
+    local candidates = {}
+    if HuntLista_Data then
+        if type(HuntLista_Data.lastUpdate) == "string" then
+            candidates[#candidates + 1] = HuntLista_Data.lastUpdate
+        end
+        if type(HuntLista_Data.version) == "string" then
+            candidates[#candidates + 1] = HuntLista_Data.version
+        end
+    end
+    if type(HL.dataVersion) == "string" then
+        candidates[#candidates + 1] = HL.dataVersion
+    end
+    for _, s in ipairs(candidates) do
+        local y, m, d, hh, mm = s:match("^(%d+)%-(%d+)%-(%d+)%s+(%d+):(%d+)")
+        if not y then
+            y, m, d = s:match("^(%d+)%-(%d+)%-(%d+)")
+            hh, mm = "0", "0"
+        end
+        if y then
+            y, m, d = tonumber(y), tonumber(m), tonumber(d)
+            hh, mm = tonumber(hh) or 0, tonumber(mm) or 0
+            if y and m and d and time then
+                local ok, ts = pcall(time, { year = y, month = m, day = d, hour = hh, min = mm, sec = 0 })
+                if ok and ts then
+                    return ts, string.format("%02d.%02d %02d:%02d", d, m, hh, mm)
+                end
+            end
+            return nil, string.format("%02d.%02d", d or 0, m or 0)
+        end
+    end
+    return nil, nil
+end
+
+function HL:GetDataAgeText()
+    local ts = HL:GetDataTime()
+    if not ts or not time then return nil end
+    local age = time() - ts
+    if age < 0 then age = 0 end
+    local hours = math.floor(age / 3600)
+    local days = math.floor(hours / 24)
+    if hours < 1 then return "przed chwila", "ff88ff88" end
+    if hours < 6 then return hours .. "h temu", "ff88ff88" end
+    if hours < 24 then return hours .. "h temu", "ffcccccc" end
+    if days < 3 then return days .. "d temu", "ffffff66" end
+    return days .. "d temu - stare dane", "ffff6666"
+end
+
+function HL:SettingOn(key)
+    local value = HuntListaDB and HuntListaDB[key]
+    if value == nil then value = defaults[key] end
+    if defaults[key] == false then return value == true end
+    return value ~= false
+end
+
 local function SafeCacheUnit(unit)
     if HL.CacheKillUnit then HL:CacheKillUnit(unit) end
 end
@@ -260,10 +317,19 @@ SlashCmdList["HUNTLISTA"] = function(input)
         print("  Graczy: " .. HL:GetPlayerCount())
         print("  Zabojstwa gildii: " .. HL:GetSharedTotalKills())
         print("  Zabojstwa lokalne (Ty): " .. (HL.GetTotalKills and HL:GetTotalKills() or 0))
+        local ageText = HL:GetDataAgeText()
+        print("  Wiek danych: " .. (ageText or "brak"))
         if HL.PrintKillDetectionStatus then HL:PrintKillDetectionStatus() end
-        print("  Death popup: " .. ((HuntListaDB.deathPopup ~= false) and "ON" or "OFF"))
-        print("  Sound: " .. ((HuntListaDB.sound ~= false) and "ON" or "OFF") .. " (" .. (HuntListaDB.soundPreset or "raid") .. ")")
-        print("  Powiadomienia gildii: " .. (HuntListaDB.guildKillAlerts and "ON" or "OFF") .. " (" .. (HL.guildKillStatus or "?") .. ")")
+        print("  Tryb testowy: " .. (HL:SettingOn("testMode") and "ON" or "OFF"))
+        print("  Alerty: " .. (HL:SettingOn("enabled") and "ON" or "OFF")
+            .. " (nameplate " .. (HL:SettingOn("alertOnNameplate") and "ON" or "OFF")
+            .. ", target " .. (HL:SettingOn("alertOnTarget") and "ON" or "OFF")
+            .. ", mouseover " .. (HL:SettingOn("alertOnMouseover") and "ON" or "OFF")
+            .. ", ikona " .. (HL:SettingOn("showIcon") and "ON" or "OFF") .. ")")
+        print("  Przycisk minimapy: " .. (HL:SettingOn("minimapButton") and "ON" or "OFF"))
+        print("  Death popup: " .. (HL:SettingOn("deathPopup") and "ON" or "OFF"))
+        print("  Sound: " .. (HL:SettingOn("sound") and "ON" or "OFF") .. " (" .. (HuntListaDB.soundPreset or "raid") .. ")")
+        print("  Powiadomienia gildii: " .. (HL:SettingOn("guildKillAlerts") and "ON" or "OFF") .. " (" .. (HL.guildKillStatus or "?") .. ")")
     elseif msg == "guildkills" or msg == "guildkills on" then
         HuntListaDB.guildKillAlerts = true
         print("Powiadomienia gildii: ON")
@@ -362,7 +428,7 @@ SlashCmdList["HUNTLISTA"] = function(input)
         print("  Discord sync: /hunt kill Nick  (potem Auto Updater)")
         print("  /hl status  /hl killer  /hl death  /hl test")
         print("  /hl guildkills on  /hl guildkills off")
-        print("  dzwiek: w oknie /hl (dolny pasek)")
+        print("  ustawienia i dzwiek: w oknie /hl")
     end
 end
 

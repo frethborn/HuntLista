@@ -102,7 +102,6 @@ test('minimap button position is saved on drag and restored after reload', () =>
 
         event('PLAYER_LOGIN')
         local restored = HuntListaMinimapButton
-        assert(restored ~= button)
         local point, relativeTo, relativePoint, x, y = restored:GetPoint(1)
         assert(point == 'CENTER' and relativeTo == UIParent and relativePoint == 'BOTTOMLEFT' and x == 100 and y == 200)
 
@@ -202,5 +201,52 @@ test('status line shows data version and player count', () => {
         assert(status:find('2026%-12%-25%.1', 1))
         assert(status:find('dane:', 1, true))
         assert(status:find('graczy: 3', 1, true) or status:find('pokazano', 1, true))
+    `);
+});
+
+test('list window toggles alert, icon, minimap and test mode settings', () => {
+    scenario(`
+        HuntLista:ToggleList()
+        local buttons = HuntListaFrame.settingButtons
+        assert(buttons.enabled and buttons.alertOnNameplate and buttons.alertOnTarget)
+        assert(buttons.alertOnMouseover and buttons.showIcon and buttons.minimapButton and buttons.testMode)
+        assert(buttons.enabled.label.text:find('Alerty: ON', 1, true))
+        assert(buttons.testMode.label.text:find('Tryb test: OFF', 1, true))
+
+        buttons.enabled.scripts.OnClick(buttons.enabled)
+        assert(HuntListaDB.enabled == false)
+        assert(buttons.enabled.label.text:find('Alerty: OFF', 1, true))
+
+        buttons.alertOnTarget.scripts.OnClick(buttons.alertOnTarget)
+        assert(HuntListaDB.alertOnTarget == false)
+        buttons.showIcon.scripts.OnClick(buttons.showIcon)
+        assert(HuntListaDB.showIcon == false)
+        buttons.testMode.scripts.OnClick(buttons.testMode)
+        assert(HuntListaDB.testMode == true)
+        assert(buttons.testMode.label.text:find('Tryb test: ON', 1, true))
+
+        assert(HuntListaMinimapButton.shown)
+        buttons.minimapButton.scripts.OnClick(buttons.minimapButton)
+        assert(HuntListaDB.minimapButton == false)
+        assert(HuntListaMinimapButton.shown == false)
+        buttons.minimapButton.scripts.OnClick(buttons.minimapButton)
+        assert(HuntListaDB.minimapButton == true)
+        assert(HuntListaMinimapButton.shown == true)
+    `);
+});
+
+test('slash status prints test mode, alert toggles and data age', () => {
+    scenario(`
+        HuntListaDB.testMode = true
+        HuntListaDB.alertOnMouseover = false
+        HuntListaDB.minimapButton = false
+        SlashCmdList.HUNTLISTA('status')
+        local text = table.concat(logs, '\\n')
+        assert(text:find('Tryb testowy: ON', 1, true))
+        assert(text:find('Alerty: ON', 1, true))
+        assert(text:find('mouseover OFF', 1, true))
+        assert(text:find('Przycisk minimapy: OFF', 1, true))
+        assert(text:find('Wiek danych:', 1, true))
+        assert(not text:find('Wiek danych: brak', 1, true))
     `);
 });

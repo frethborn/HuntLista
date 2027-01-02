@@ -59,6 +59,12 @@ local function ShowPlateIcon(unit, uf)
     uf.HuntListaIcon:Show()
 end
 
+function HL:RefreshAlertDisplay()
+    local units = { "target", "mouseover" }
+    for unit in pairs(plateIcons) do units[#units + 1] = unit end
+    for _, unit in ipairs(units) do HL:CheckUnit(unit) end
+end
+
 function HL:CheckUnit(unit)
     if not PlainUnit(unit) then return end
     HL:HideHuntIcon(unit)
