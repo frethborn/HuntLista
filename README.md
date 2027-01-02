@@ -56,8 +56,8 @@ GuildKills.lua
 
 | Komenda | Opis |
 |--------|------|
-| `/hl` | Otwiera listę huntowanych graczy; filtr nie rozróżnia wielkości liter także dla znaków diakrytycznych i cyrylicy; pełny powód jest w dymku po najechaniu na wiersz |
-| `/hl status` | Wersja addona, wersja danych, liczba graczy, status modułów |
+| `/hl` | Otwiera listę huntowanych graczy; filtr nie rozróżnia wielkości liter także dla znaków diakrytycznych i cyrylicy; pełny powód jest w dymku po najechaniu na wiersz. W oknie są przełączniki alertów, ikony, przycisku minimapy i trybu testowego |
+| `/hl status` | Wersja addona, wersja i wiek danych, liczba graczy, tryb testowy, włączone alerty, minimapa i status modułów |
 | `/reload` | Wczytuje zaktualizowany `Data.lua` przez przeładowanie interfejsu gry |
 | `/hl reload` | Przypomina o użyciu `/reload`; samo nie wczytuje pliku |
 | `/hl test` | **Tryb testowy ON** — alertuje też sojuszników |
@@ -78,7 +78,7 @@ GuildKills.lua
 
 Alias: `/huntlista` działa tak samo jak `/hl`.
 
-Od **1.3.10** alerty, ikony i ręczne naliczanie wymagają pełnego, jednoznacznego nicku. Addon łączy imię i nazwisko zwracane przez API Forever, zachowuje łączniki i pomija ukryte nazwy. Nie dopasowuje osoby po samym imieniu do podobnego wpisu na liście. Od **1.3.13** wielkość liter nie ma znaczenia także dla liter łacińskich ze znakami diakrytycznymi i cyrylicy, tak jak w bocie. Czaszka przy targetcie pozostaje widoczna tak długo, jak cel spełnia warunki, i znika przy zmianie na inną osobę. Ustawienia alertów sterują komunikatem i dźwiękiem, a `showIcon` osobno steruje ikonami.
+Od **1.3.16** okno `/hl` ma przełączniki dla alertów, osobnych źródeł (nameplate, target, mouseover), ikony, przycisku przy minimapie i trybu testowego. `/hl status` pokazuje te ustawienia oraz wiek danych. Od **1.3.10** alerty, ikony i ręczne naliczanie wymagają pełnego, jednoznacznego nicku. Addon łączy imię i nazwisko zwracane przez API Forever, zachowuje łączniki i pomija ukryte nazwy. Nie dopasowuje osoby po samym imieniu do podobnego wpisu na liście. Od **1.3.13** wielkość liter nie ma znaczenia także dla liter łacińskich ze znakami diakrytycznymi i cyrylicy, tak jak w bocie. Czaszka przy targetcie pozostaje widoczna tak długo, jak cel spełnia warunki, i znika przy zmianie na inną osobę. Ustawienia alertów sterują komunikatem i dźwiękiem, a `showIcon` osobno steruje ikonami.
 
 ### Powiadomienia o zabójstwach w gildii
 

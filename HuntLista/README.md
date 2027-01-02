@@ -35,8 +35,8 @@ Updater sam ściąga najnowszy `Data.lua` z GitHuba i nadpisuje plik w folderze 
 
 | Komenda          | Co robi                  |
 |------------------|--------------------------|
-| `/hl`            | Otwiera listę            |
-| `/hl status`     | Wersja danych + liczba   |
+| `/hl`            | Lista oraz przełączniki alertów, ikony, minimapy i trybu testowego |
+| `/hl status`     | Wersja, wiek danych, alerty i tryb testowy |
 | `/reload`        | Wczytuje nowe dane z dysku |
 | `/hl reload`     | Przypomina o użyciu `/reload` |
 | `/hl killreset Nick` | Zeruje lokalny licznik pełnego nicku |

@@ -30,6 +30,39 @@ local function MakeBtn(parent, w, h, label)
     return b
 end
 
+local SETTING_TOGGLES = {
+    { key = "enabled", label = "Alerty" },
+    { key = "alertOnNameplate", label = "Nameplate" },
+    { key = "alertOnTarget", label = "Target" },
+    { key = "alertOnMouseover", label = "Mouseover" },
+    { key = "showIcon", label = "Ikona" },
+    { key = "minimapButton", label = "Minimapa" },
+    { key = "testMode", label = "Tryb test" },
+}
+
+local function SettingLabel(spec)
+    local on = HL:SettingOn(spec.key)
+    local color = on and "|cff88ff88" or "|cffff6666"
+    return color .. spec.label .. ": " .. (on and "ON" or "OFF") .. "|r"
+end
+
+local function UpdateSettingsUI(f)
+    if not f or not f.settingButtons then return end
+    for _, spec in ipairs(SETTING_TOGGLES) do
+        local button = f.settingButtons[spec.key]
+        if button then button.label:SetText(SettingLabel(spec)) end
+    end
+end
+
+local function ApplySettingChange(key)
+    if key == "minimapButton" and HL.ApplyMinimapButton then
+        HL:ApplyMinimapButton()
+    elseif HL.RefreshAlertDisplay then
+        HL:RefreshAlertDisplay()
+    end
+    if listFrame then UpdateSettingsUI(listFrame) end
+end
+
 local function UpdateSoundUI(f)
     if not f or not f.soundToggle then return end
     local on = not HuntListaDB or HuntListaDB.sound ~= false
@@ -63,66 +96,10 @@ local function CyclePreset(dir)
     if HL.PlayHuntSound then HL:PlayHuntSound() end
 end
 
--- Parse Data.lua lastUpdate ("2026-12-25 23:14") or version ("2026-12-25.1").
-local function ParseDataTime()
-    local candidates = {}
-    if HuntLista_Data then
-        if type(HuntLista_Data.lastUpdate) == "string" then
-            candidates[#candidates + 1] = HuntLista_Data.lastUpdate
-        end
-        if type(HuntLista_Data.version) == "string" then
-            candidates[#candidates + 1] = HuntLista_Data.version
-        end
-    end
-    if type(HL.dataVersion) == "string" then
-        candidates[#candidates + 1] = HL.dataVersion
-    end
-    for _, s in ipairs(candidates) do
-        local y, m, d, hh, mm = s:match("^(%d+)%-(%d+)%-(%d+)%s+(%d+):(%d+)")
-        if not y then
-            y, m, d = s:match("^(%d+)%-(%d+)%-(%d+)")
-            hh, mm = "0", "0"
-        end
-        if y then
-            y, m, d = tonumber(y), tonumber(m), tonumber(d)
-            hh, mm = tonumber(hh) or 0, tonumber(mm) or 0
-            if y and m and d and time then
-                local ok, ts = pcall(time, { year = y, month = m, day = d, hour = hh, min = mm, sec = 0 })
-                if ok and ts then
-                    return ts, string.format("%02d.%02d %02d:%02d", d, m, hh, mm)
-                end
-            end
-            return nil, string.format("%02d.%02d", d or 0, m or 0)
-        end
-    end
-    return nil, nil
-end
-
-local function FormatAge(ts)
-    if not ts or not time then return nil, "ffaaaaaa" end
-    local age = time() - ts
-    if age < 0 then age = 0 end
-    local hours = math.floor(age / 3600)
-    local days = math.floor(hours / 24)
-    local text, color
-    if hours < 1 then
-        text, color = "przed chwila", "ff88ff88"
-    elseif hours < 6 then
-        text, color = hours .. "h temu", "ff88ff88"
-    elseif hours < 24 then
-        text, color = hours .. "h temu", "ffcccccc"
-    elseif days < 3 then
-        text, color = days .. "d temu", "ffffff66"
-    else
-        text, color = days .. "d temu - stare dane", "ffff6666"
-    end
-    return text, color
-end
-
 local function BuildStatusLine(totalCount, shownCount)
     local ver = HL.dataVersion or "?"
-    local ts, stamp = ParseDataTime()
-    local ageText, ageColor = FormatAge(ts)
+    local _, stamp = HL:GetDataTime()
+    local ageText, ageColor = HL:GetDataAgeText()
     local parts = { "dane: " .. ver }
     if stamp then parts[#parts + 1] = stamp end
     if ageText then parts[#parts + 1] = "|c" .. ageColor .. ageText .. "|r" end
@@ -159,7 +136,7 @@ local function CreateListFrame()
     if listFrame then return listFrame end
 
     local f = CreateFrame("Frame", "HuntListaFrame", UIParent, "BackdropTemplate")
-    f:SetSize(460, 540)
+    f:SetSize(460, 604)
     f:SetPoint("CENTER")
     f:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -249,7 +226,33 @@ local function CreateListFrame()
 
     local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 16, -88)
-    scroll:SetPoint("BOTTOMRIGHT", -36, 78)
+    scroll:SetPoint("BOTTOMRIGHT", -36, 142)
+
+    local settings = CreateFrame("Frame", nil, f)
+    settings:SetPoint("BOTTOMLEFT", 14, 72)
+    settings:SetPoint("BOTTOMRIGHT", -14, 72)
+    settings:SetHeight(64)
+    local settingsBg = settings:CreateTexture(nil, "BACKGROUND")
+    settingsBg:SetAllPoints()
+    settingsBg:SetColorTexture(0.08, 0.08, 0.08, 0.85)
+
+    f.settingButtons = {}
+    local columns = 4
+    local buttonWidth = 100
+    local buttonHeight = 22
+    for index, spec in ipairs(SETTING_TOGGLES) do
+        local button = MakeBtn(settings, buttonWidth, buttonHeight, SettingLabel(spec))
+        local column = (index - 1) % columns
+        local row = math.floor((index - 1) / columns)
+        button:SetPoint("TOPLEFT", 8 + column * (buttonWidth + 6), -6 - row * (buttonHeight + 6))
+        button:SetScript("OnClick", function()
+            if not HuntListaDB then HuntListaDB = {} end
+            HuntListaDB[spec.key] = not HL:SettingOn(spec.key)
+            ApplySettingChange(spec.key)
+        end)
+        f.settingButtons[spec.key] = button
+    end
+    UpdateSettingsUI(f)
 
     local content = CreateFrame("Frame", nil, scroll)
     content:SetSize(400, 1)
@@ -372,6 +375,7 @@ function HL:RefreshList()
     local content = f.content
 
     UpdateSoundUI(f)
+    UpdateSettingsUI(f)
 
     for _, row in ipairs(rows) do row:Hide() end
     if content.emptyLabel then
@@ -461,16 +465,21 @@ local function SavedMinimapPosition()
     return pos
 end
 
-local function CreateMinimapButton()
-    local btn = CreateFrame("Button", "HuntListaMinimapButton", Minimap)
-    btn:SetSize(32, 32)
-    btn:SetFrameStrata("MEDIUM")
+local function PlaceMinimapButton(btn)
     local pos = SavedMinimapPosition()
+    btn:ClearAllPoints()
     if pos then
         btn:SetPoint(pos.point, UIParent, pos.relativePoint, pos.x, pos.y)
     else
         btn:SetPoint("TOPLEFT", Minimap, "TOPLEFT", 0, 0)
     end
+end
+
+local function CreateMinimapButton()
+    local btn = CreateFrame("Button", "HuntListaMinimapButton", Minimap)
+    btn:SetSize(32, 32)
+    btn:SetFrameStrata("MEDIUM")
+    PlaceMinimapButton(btn)
     btn:SetMovable(true)
     btn:SetClampedToScreen(true)
     btn:RegisterForDrag("LeftButton")
@@ -510,10 +519,22 @@ local function CreateMinimapButton()
     btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
+function HL:ApplyMinimapButton()
+    if not HuntListaDB then return end
+    if HL:SettingOn("minimapButton") then
+        if not HuntListaMinimapButton then
+            CreateMinimapButton()
+        else
+            PlaceMinimapButton(HuntListaMinimapButton)
+            HuntListaMinimapButton:Show()
+        end
+    elseif HuntListaMinimapButton then
+        HuntListaMinimapButton:Hide()
+    end
+end
+
 local initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("PLAYER_LOGIN")
 initFrame:SetScript("OnEvent", function()
-    if HuntListaDB and HuntListaDB.minimapButton then
-        CreateMinimapButton()
-    end
+    HL:ApplyMinimapButton()
 end)
