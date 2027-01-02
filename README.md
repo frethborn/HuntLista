@@ -56,7 +56,7 @@ GuildKills.lua
 
 | Komenda | Opis |
 |--------|------|
-| `/hl` | Otwiera listę huntowanych graczy; pełny powód jest w dymku po najechaniu na wiersz |
+| `/hl` | Otwiera listę huntowanych graczy; filtr nie rozróżnia wielkości liter także dla znaków diakrytycznych i cyrylicy; pełny powód jest w dymku po najechaniu na wiersz |
 | `/hl status` | Wersja addona, wersja danych, liczba graczy, status modułów |
 | `/reload` | Wczytuje zaktualizowany `Data.lua` przez przeładowanie interfejsu gry |
 | `/hl reload` | Przypomina o użyciu `/reload`; samo nie wczytuje pliku |
@@ -66,7 +66,7 @@ GuildKills.lua
 | `/hl death off` | Wyłącza okienko po śmierci |
 | `/hl killer` | Test okienka zabójcy (target albo przykładowy nick) |
 | `/hl killer Nick` | Test okienka z podanym nickiem |
-| `/hl check` | Debug: target / mouseover — czy jest na liście |
+| `/hl check` | Debug: target / mouseover — pełny nick oraz czy jest na liście, poza listą albo niejednoznaczny |
 | `/hl debug` | Włącza/wyłącza logi w chacie |
 | `/hl close` | Zamyka okienko zabójcy |
 | `/hl guildkills on` | Włącza wysyłanie i odbieranie powiadomień o zabójstwach |
