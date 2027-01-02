@@ -10,7 +10,7 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
-$RawUrl = "https://raw.githubusercontent.com/frethborn/HuntLista/main/HuntLista/Data.lua"
+$RawUrl = "https://raw.githubusercontent.com/frethborn/HuntLista/data/HuntLista/Data.lua"
 $ConfigPath = Join-Path $PSScriptRoot "auto-updater-config.txt"
 
 $script:addonDir = $null

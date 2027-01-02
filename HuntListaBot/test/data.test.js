@@ -11,10 +11,10 @@ const player = { reason: 'Powód', addedBy: 'tester', addedAt: '2026-11-12', not
 const withKillDefaults = entry => ({ kills: '0', lastKillBy: '', lastKillAt: '', ...entry });
 
 function github(content = original) {
-    const fake = { content, sha: '1', writes: [], reads: 0, readError: null, writeError: null };
+    const fake = { content, sha: '1', writes: [], reads: [], readError: null, writeError: null };
     fake.client = { rest: { repos: {
-        async getContent() {
-            fake.reads++;
+        async getContent(request) {
+            fake.reads.push(request);
             if (fake.readError) throw fake.readError;
             return { data: { type: 'file', encoding: 'base64', sha: fake.sha,
                 content: Buffer.from(fake.content).toString('base64') } };
@@ -155,10 +155,10 @@ test('conflict/write failure does not retain a pending mutation; next command re
     const fake = github();
     fake.writeError = Object.assign(new Error('Conflict'), { status: 409 });
     await assert.rejects(fake.store.update(data => { data.players.Failed = player; }));
-    assert.equal(fake.reads, 3, 'a persistent conflict is retried a bounded number of times');
+    assert.equal(fake.reads.length, 3, 'a persistent conflict is retried a bounded number of times');
     fake.writeError = null;
     await fake.store.update(data => { data.players.Success = player; });
-    assert.equal(fake.reads, 4);
+    assert.equal(fake.reads.length, 4);
     assert.equal(Object.hasOwn(parseDataLua(fake.content).players, 'Failed'), false);
     assert.ok(parseDataLua(fake.content).players.Success);
 });
@@ -180,7 +180,7 @@ test('a SHA conflict re-reads the newer file and re-applies the change on top of
     };
     const result = await fake.store.update(data => { data.players.Mine = player; });
     assert.equal(result.changed, true);
-    assert.equal(fake.reads, 2);
+    assert.equal(fake.reads.length, 2);
     assert.deepEqual(fake.writes.map(request => request.sha), ['2']);
     const players = parseDataLua(fake.content).players;
     assert.ok(players['External Edit'] && players.Mine);
@@ -190,7 +190,7 @@ test('non-conflict write errors are not retried', async () => {
     const fake = github();
     fake.writeError = Object.assign(new Error('Server error'), { status: 500 });
     await assert.rejects(fake.store.update(data => { data.players.Failed = player; }));
-    assert.equal(fake.reads, 1);
+    assert.equal(fake.reads.length, 1);
 });
 
 test('no-op removal does not publish or bump the version', async () => {
@@ -274,6 +274,22 @@ test('invalid author ID comments and ID fields outside the comment are rejected'
         ids('[]') + '-- HuntLista-AuthorIds: []\n', base.replace('note = "",', 'note = "", addedById = "1",')]) {
         assert.throws(() => parseDataLua(content));
     }
+});
+
+test('list reads and writes use the data branch instead of the default branch', async () => {
+    const fake = github();
+    await fake.store.read();
+    await fake.store.update(data => { data.players.Branch = player; });
+    assert.equal(fake.reads[0].ref, 'data');
+    assert.equal(fake.writes[0].branch, 'data');
+    assert.equal(fake.writes[0].path, 'Data.lua');
+
+    const custom = github();
+    custom.store = createDataStore(custom.client, {
+        owner: 'test', repo: 'test', path: 'HuntLista/Data.lua', branch: 'lista',
+    });
+    await custom.store.read();
+    assert.equal(custom.reads[0].ref, 'lista');
 });
 
 test('reasons with WoW escape sequences are rejected, other text is kept', () => {

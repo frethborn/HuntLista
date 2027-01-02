@@ -100,7 +100,7 @@ Instalacja tej funkcji wymaga aktualizacji całego folderu `HuntLista`, w tym `K
 
 ## Aktualizacja listy graczy
 
-Lista żyje w `HuntLista/Data.lua`. Gdy ktoś doda osobę przez Discord, plik zmienia się na GitHubie — trzeba go zaciągnąć do gry.
+Lista żyje w `HuntLista/Data.lua` na gałęzi `data`. Gdy ktoś doda osobę przez Discord, bot zapisuje ten plik na gałęzi `data`, a nie na `main`. Trzeba go zaciągnąć do gry.
 
 ### Opcja A — Auto Updater (zalecane)
 
@@ -122,7 +122,7 @@ Program musi działać w tle przy grze (WoW sam nie ściąga plików z netu).
 
 ### Opcja C — ręcznie
 
-1. Pobierz [Data.lua](https://raw.githubusercontent.com/frethborn/HuntLista/main/HuntLista/Data.lua)
+1. Pobierz [Data.lua](https://raw.githubusercontent.com/frethborn/HuntLista/data/HuntLista/Data.lua)
 2. Nadpisz `Interface\AddOns\HuntLista\Data.lua`
 3. W grze: `/reload`
 
@@ -133,7 +133,7 @@ Program musi działać w tle przy grze (WoW sam nie ściąga plików z netu).
 ```
 Discord  →  /hunt add Nick "powod"
     ↓
-Bot zapisuje Data.lua na GitHubie
+Bot zapisuje Data.lua na gałęzi data
     ↓
 Auto Updater / updater sciaga Data.lua
     ↓
@@ -171,7 +171,7 @@ Folder: [`HuntListaBot/`](https://github.com/frethborn/HuntLista/tree/main/HuntL
 4. W folderze bota:
    ```bash
    cp .env.example .env
-   # uzupelnij DISCORD_TOKEN, CLIENT_ID, GUILD_ID, GITHUB_TOKEN i dane repozytorium
+   # uzupelnij DISCORD_TOKEN, CLIENT_ID, GUILD_ID, GITHUB_TOKEN, GITHUB_BRANCH=data i dane repozytorium
    npm install
    npm start
    ```
@@ -180,7 +180,7 @@ Folder: [`HuntListaBot/`](https://github.com/frethborn/HuntLista/tree/main/HuntL
 
 **Przy aktualizacji bota:** `CONTRIBUTOR_ROLE_IDS` nie jest już używane i można je usunąć z `.env`. Po aktualizacji kodu zrestartuj bota. Restart rejestruje także opcję `strona`; jeśli stara instalacja używała komend globalnych, administrator może usunąć ich dawną rejestrację, aby uniknąć duplikatów. Kod odrzuca ich wywołania spoza skonfigurowanego serwera.
 
-Bot odczytuje `Data.lua` z GitHuba przed każdą dozwoloną komendą. Plik w repozytorium jest źródłem danych; brak lub uszkodzenie starego `local_data.json` nie zeruje listy. Ten lokalny plik nie jest już używany. Przed aktualizacją bota zachowaj jego kopię, jeśli zawiera zmiany, których poprzednia wersja nie wysłała na GitHuba, i dodaj brakujące wpisy ponownie przez Discord.
+Bot odczytuje i zapisuje `Data.lua` na gałęzi `GITHUB_BRANCH` (domyślnie `data`) przed każdą dozwoloną komendą. Gałąź `main` zostaje dla kodu addona. Updatery pobierają listę z `data`, więc po wdrożeniu bota trzeba podmienić też updater. Ochronę `main` (wymagany pull request i testy) włącz dopiero wtedy, gdy bot już pisze na `data`; inaczej zapis listy przestanie działać. Plik w repozytorium jest źródłem danych; brak lub uszkodzenie starego `local_data.json` nie zeruje listy. Ten lokalny plik nie jest już używany. Przed aktualizacją bota zachowaj jego kopię, jeśli zawiera zmiany, których poprzednia wersja nie wysłała na GitHuba, i dodaj brakujące wpisy ponownie przez Discord.
 
 Komendy zmieniające dane (`/hunt add`, `remove`, `kill`, `killreset`) dopasowują **pełny nick**, bez rozróżniania wielkości liter. Skrót nie usuwa wpisu ani nie zmienia jego licznika. `/hunt add Audit` tworzy osobnego gracza `Audit`, nawet gdy istnieje `Audit Alpha`; aktualizacja wymaga wpisania `Audit Alpha`.
 

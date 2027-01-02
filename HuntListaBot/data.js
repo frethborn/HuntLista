@@ -162,9 +162,13 @@ function bumpVersion(data) {
 const maxWriteAttempts = 3;
 
 function createDataStore(octokit, repository) {
+    // List updates stay off main so that branch can require pull requests.
+    const branch = repository.branch || 'data';
     let pending = Promise.resolve();
     async function readSnapshot() {
-        const { data: file } = await octokit.rest.repos.getContent(repository);
+        const { data: file } = await octokit.rest.repos.getContent({
+            owner: repository.owner, repo: repository.repo, path: repository.path, ref: branch,
+        });
         if (file.type !== 'file' || file.encoding !== 'base64' || !file.sha || typeof file.content !== 'string') {
             throw new Error('Nie udało się odczytać pliku Data.lua z GitHuba.');
         }
@@ -184,7 +188,8 @@ function createDataStore(octokit, repository) {
                     const content = Buffer.from(generateLua(data), 'utf8').toString('base64');
                     try {
                         await octokit.rest.repos.createOrUpdateFileContents({
-                            ...repository, sha, content,
+                            owner: repository.owner, repo: repository.repo, path: repository.path,
+                            branch, sha, content,
                             message: `Hunt Lista update ${data.version} (${Object.keys(data.players).length} graczy)`,
                             // Octokit would repeat this PUT after a lost response. If the first one was
                             // saved, the repeat gets 409 and the change would be applied twice below.

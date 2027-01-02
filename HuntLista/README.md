@@ -45,7 +45,7 @@ Updater sam ściąga najnowszy `Data.lua` z GitHuba i nadpisuje plik w folderze 
 ## Jak działa aktualizacja
 
 1. Ktoś na Discordzie używa `/hunt add Nick "powód"`
-2. Bot aktualizuje plik `Data.lua` na GitHubie
+2. Bot aktualizuje plik `Data.lua` na gałęzi `data`
 3. Gracze odpalają **Update-HuntLista.bat** (albo ściągają ręcznie)
 4. W grze `/reload`
 
